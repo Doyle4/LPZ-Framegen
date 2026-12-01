@@ -154,6 +154,7 @@ int main(void) {
   mkdir("/data/lpz", 0777);
   /* (0002) antes de abrir o log: o auto.txt e do launcher que ja esta rodando */
   if (another_launcher()) { notify("LPZ Framegen: already running - restart the console to load a different version"); return 1; }
+  remove("/data/lpz/auto_prev.txt"); rename("/data/lpz/auto.txt", "/data/lpz/auto_prev.txt");   /* (0010) guarda o anterior */
   g_log = fopen("/data/lpz/auto.txt", "w");
   logf2("lpz framegen auto: residente");
   logf2("passo 1: limpeza de atualizacao");

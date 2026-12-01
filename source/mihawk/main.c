@@ -138,6 +138,11 @@ static unsigned send_report(FILE *f) {
   FILE *lf = fopen("/data/lpz/mihawk.txt", "rb");   /* o log desta sessao */
   if (!lf) { fprintf(f, "report: sem log\n"); return 0; }
   static char body[200000]; size_t n = fread(body, 1, sizeof body, lf); fclose(lf);
+  { FILE *pf = fopen("/data/lpz/mihawk_prev.txt", "rb");   /* (0010) a sessao anterior junto: o crash fica nela */
+    if (pf) { static const char sep[] = "\n\n===== sessao anterior (mihawk_prev.txt), ultimos 60 KB =====\n";
+      fseek(pf, 0, SEEK_END); long ps = ftell(pf); fseek(pf, ps > 60000 ? ps - 60000 : 0, SEEK_SET);
+      if (n + sizeof sep < sizeof body) { memcpy(body + n, sep, sizeof sep - 1); n += sizeof sep - 1; n += fread(body + n, 1, sizeof body - n, pf); }
+      fclose(pf); } }
   struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts);
   unsigned code = ((unsigned)ts.tv_sec * 2654435761u ^ (unsigned)ts.tv_nsec) % 0xFFFFFu + 0x10000u;
   struct addrinfo hints, *ai = NULL; memset(&hints, 0, sizeof hints); hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
@@ -870,8 +875,17 @@ int main(void) {
    * de abrir o log ou mexer no marcador de queda e nas configuracoes, que sao do que esta rodando */
   { pid_t gp = find_game(); uint8_t hk[5];
     if (gp > 0 && !kernel_proc_copyout(gp, HOOK, hk, 5) && memcmp(hk, ORIG, 5)) { notify("LPZ Framegen: already running - restart the console fully to load another version"); return 1; } }
+  /* (0010) o log da sessao anterior fica em mihawk_prev.txt: depois de um kernel panic o console reinicia, o LPZ carrega
+   * de novo e antes apagava justamente o log do crash. O fim dele diz se a sessao terminou normal */
+  int prev_end = -1;   /* -1 sem log anterior, 0 terminou no meio, 1 terminou normal */
+  { FILE *o = fopen("/data/lpz/mihawk.txt", "rb");
+    if (o) { char tail[1024]; fseek(o, 0, SEEK_END); long sz = ftell(o); fseek(o, sz > 1000 ? sz - 1000 : 0, SEEK_SET);
+      size_t n = fread(tail, 1, 1000, o); tail[n] = 0; fclose(o);
+      prev_end = (strstr(tail, "jogo fechou") || strstr(tail, "jogo fechando") || strstr(tail, "devolvido")) ? 1 : 0;
+      remove("/data/lpz/mihawk_prev.txt"); rename("/data/lpz/mihawk.txt", "/data/lpz/mihawk_prev.txt"); } }
   FILE *f = fopen("/data/lpz/mihawk.txt", "w"); if (!f) return 1;
   setvbuf(f, NULL, _IONBF, 0);
+  if (prev_end >= 0) fprintf(f, "sessao anterior: %s (log em mihawk_prev.txt)\n", prev_end ? "terminou normal" : "terminou no meio (queda, kernel panic, repouso ou console desligado)");
 #ifdef NO_LSFG
   { char why[96]; g_has_lsfg = lp_pack_load("/data/lpz/lossless.pack", why, sizeof why); snprintf(g_pack_msg, sizeof g_pack_msg, "%s", why); }   /* Lossless do proprio jogador */
 #endif
@@ -1055,6 +1069,7 @@ int main(void) {
         menu_present(pid, f, &s, (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
         if (s.stage == 5 && s.pipe_kind >= 1 && s.pipe_kind <= LP_NPIPES && (q & 1) == 0) gpu_time_sample(pid, &s);
       }
+      if (t % 5 == 4) fsync(fileno(f));             /* (0010) no disco a cada 5 s: as ultimas linhas sobrevivem a um panic */
       if (g_gone_pid == pid) { fprintf(f, "t=%d jogo fechando: parei de tocar na memoria dele, gerados=%lu\n", t, s.gen_frames); fclose(f); return 0; }
       { /* (0008) jogo parado/suspenso (modo de repouso): pausa tudo ate ele voltar a rodar */
         static int was_paused; static uint64_t calls0; static int t_calls = -1, still_logged;
