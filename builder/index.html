@@ -103,6 +103,10 @@ function compileOne(spv, types) {
   return r || n;
 }
 
+function countMagic(b, m) {   // (0014) quantas vezes os 4 bytes aparecem no arquivo
+  let n = 0; for (let i = 0; i + 4 <= b.length; i++) if (b[i] === m[0] && b[i + 1] === m[1] && b[i + 2] === m[2] && b[i + 3] === m[3]) n++;
+  return n;
+}
 async function build(file) {
   pack = null; $("save").disabled = true; $("log").textContent = ""; $("packinfo").textContent = ""; bar(0);
   if (!py || !psbc) { say("The builder is still loading. Try again in a moment.", "warn"); return; }
@@ -125,7 +129,13 @@ import importlib, binds; importlib.reload(binds)
 _ids = sorted(int(f[:-4]) for f in os.listdir('/lpz/lsfg/spv')) if os.path.isdir('/lpz/lsfg/spv') else []
 [_err, [[i, ','.join(map(str, binds.B[i]))] for i in _ids if i in binds.B]]
 `).toJs();
-    if (ids[0] || !ids[1].length) throw new Error("This does not look like the Lossless Scaling Lossless.dll (" + (ids[0] || "no shaders found") + ")");
+    if (ids[0] || !ids[1].length) {
+      // (0014, issue #43) versoes novas do Lossless Scaling so trazem shaders DirectX (DXBC): o erro parecia "arquivo errado"
+      const nSpv = countMagic(dll, [0x03, 0x02, 0x23, 0x07]), nDxbc = countMagic(dll, [0x44, 0x58, 0x42, 0x43]);
+      if (!nSpv && nDxbc) throw new Error("This Lossless.dll is from a Lossless Scaling version that only ships DirectX shaders (" + nDxbc +
+        " found, no Vulkan/SPIR-V ones), so the PS5 pack can't be built from it yet. Use the Lossless.dll from an older Lossless Scaling version that still includes the Vulkan shaders");
+      throw new Error("This does not look like the Lossless Scaling Lossless.dll (" + (ids[0] || "no shaders found") + ")");
+    }
     log("Found " + ids[1].length + " shaders in the DLL.");
     // 2) compila cada um para a GPU do PS5
     let k = 0;
