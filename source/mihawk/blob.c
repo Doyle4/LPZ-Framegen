@@ -152,6 +152,7 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
       if (s->mode == 1) mh_snapshot(s, idx);
       else {
         int late = 0;                               /* o jogo atrasou: dois quadros gerados em vez de um */
+        uint32_t held = 0;                          /* quanto o limitador de fila segurou este quadro */
         if (s->fn_flipstatus) {                     /* diagnostico de ritmo + limitador de fila */
           uint64_t st[16]; for (int q = 0; q < 16; q++) st[q] = 0;
           uint32_t lo, hi; __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
@@ -181,9 +182,18 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
             if (waited) { s->lat_waits++; s->lat_wait_us += waited; if (waited >= 40000) s->lat_timeouts++; }
           }
           s->ring[r].wait_us = waited; s->ring[r].pend_after = pend;
+          held = waited;
         }
         int want = 1;   /* 30/11: sempre 60 Hz enquanto roda (trocar para 30 Hz na pausa da frame gen mudava o modo de video: tela preta) */
-        if (s->fn_fliprate && s->rate_mode != want) { s->rc_rate = ((fn_rate_t)s->fn_fliprate)(handle, want == 1 ? 0 : 1); s->rate_mode = want; s->rate_set = 1; }
+        /* (v1.2.1, do PR #25) o jogo pode voltar sozinho para 30 Hz (missao, menu, legendas): cada par dos nossos quadros fica 4
+         * atualizacoes na tela e o limitador segura o jogo em 15 fps. Com frame gen ligada, pede 60 Hz de novo quando o limitador
+         * segurou 4 quadros seguidos por 8 ms ou mais, e a cada 300 quadros de qualquer jeito */
+        s->held_run = held >= 8000 ? s->held_run + 1 : 0;
+        if (s->fn_fliprate && (s->rate_mode != want || (want == 1 && (s->held_run >= 4 || ++s->rate_tick >= 300)))) {
+          s->rc_rate = ((fn_rate_t)s->fn_fliprate)(handle, want == 1 ? 0 : 1);
+          if (s->rate_mode == want && s->held_run >= 4) { s->rate_fix++; s->held_run = 0; }
+          s->rate_mode = want; s->rate_set++; s->rate_tick = 0;
+        }
         int dup = 1;
         if (s->fg_on) {
           if (late && s->gen_idx2 >= 0 && idx >= 0 && idx <= 1 && s->dbl_words[idx] && mh_live(s, (struct agc_cb *)dcb, idx, handle, 0, 1)) {

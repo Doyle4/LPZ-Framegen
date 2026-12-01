@@ -9,7 +9,7 @@ o atributo do registro e o do proprio jogo, entao o buffer sai em 2:10:10:10 com
 import os, subprocess, tempfile
 B = 0x400000
 CAVE = B + 0x8f6bc00
-STATE = B + 0xE7C7F00
+STATE = B + 0xE7C6F80          # (v1.2.1) era 0xE7C7F00: outros patches do jogo (VI Patch) guardam dados la; ideia do PR #12/#25
 FMT = B + 0xE7BBA94            # formato dos buffers de tela do jogo: 28 SDR (8 bits), 24 HDR (10 bits)
 REG2, ALLOC, MAP, DMSIZE = B + 0x8f678e0, B + 0x8f669f0, B + 0x8f66a10, B + 0x8f66a00
 HOOK = B + 0x851e0d5
