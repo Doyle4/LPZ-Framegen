@@ -45,6 +45,35 @@ static void notify(const char *msg) {
   snprintf(buf, sizeof buf, "{\"rawData\":{\"viewTemplateType\":\"InteractiveToastTemplateB\",\"channelType\":\"Downloads\",\"useCaseId\":\"IDC\",\"toastOverwriteType\":\"No\",\"isImmediate\":true,\"priority\":100,\"viewData\":{\"message\":{\"body\":\"%s\"}},\"platformViews\":{}},\"createdDateTime\":\"2026-01-01T00:00:00.000Z\",\"expirationDuration\":0,\"queueType\":\"NotificationQueue\",\"viewTemplateType\":\"InteractiveToastTemplateB\",\"localNotificationId\":\"lpzfg\"}", msg);
   sceNotificationSend(0xFE, true, buf);
 }
+/* (correcao 0007) kernel panic ao fechar o jogo: toda copia de/para a memoria do jogo (laco, menu e pagina web) confere
+ * antes se o processo esta saindo. Pelo sysctl (o layout do inicio do kinfo_proc e o mesmo em todo firmware), sem offsets
+ * de kernel. No primeiro sinal o pid fica marcado e nada mais toca nele. */
+#include <errno.h>
+#ifndef P_WEXIT
+#define P_WEXIT 0x02000   /* sys/proc.h: saindo */
+#endif
+#ifndef SZOMB
+#define SZOMB 5           /* sys/proc.h: zumbi */
+#endif
+static pid_t g_gone_pid;
+static int game_leaving(pid_t pid) {
+  if (pid <= 0) return 0;
+  static union { struct kinfo_proc ki; char raw[4096]; } u; size_t sz = sizeof u;
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+  if (sysctl(mib, 4, &u, &sz, NULL, 0)) return errno == ESRCH;   /* sumiu: saindo; outro erro: nao bloqueia */
+  if (sz < __builtin_offsetof(struct kinfo_proc, ki_stat) + 1) return 0;
+  return (u.ki.ki_flag & P_WEXIT) || u.ki.ki_stat == SZOMB;
+}
+static int lpz_copyin(pid_t pid, const void *b, intptr_t a, size_t n) {
+  if (pid == g_gone_pid || game_leaving(pid)) { g_gone_pid = pid; return -1; }
+  return kernel_proc_copyin(pid, b, a, n);
+}
+static int lpz_copyout(pid_t pid, intptr_t a, void *b, size_t n) {
+  if (pid == g_gone_pid || game_leaving(pid)) { g_gone_pid = pid; return -1; }
+  return kernel_proc_copyout(pid, a, b, n);
+}
+#define kernel_proc_copyin lpz_copyin
+#define kernel_proc_copyout lpz_copyout
 #include "menu_logic.h"
 #define WEB_IN_GAME 1
 #include "web_menu.h"   /* (v1.2.1) o menu no navegador: http://<IP do PS5>:7979, muda na hora */
@@ -989,12 +1018,14 @@ int main(void) {
       if (g_web < 0 && t % 2 == 0) web_open();       /* (o launcher solta a porta ao disparar o injetor) */
       for (int q = 0; q < 100; q++) {                /* controle: 100 leituras por segundo */
         if (g_web >= 0) web_poll(10); else usleep(10000);   /* espera atendendo a pagina */
+        if (g_gone_pid == pid) break;                 /* (0007) o jogo esta fechando: nao toca mais nele */
         uint32_t b = 0; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, pad_buttons), &b, 4);
         struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
         menu_tick(pid, b, (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000, f);
         menu_present(pid, f, &s, (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
         if (s.stage == 5 && s.pipe_kind >= 1 && s.pipe_kind <= LP_NPIPES && (q & 1) == 0) gpu_time_sample(pid, &s);
       }
+      if (g_gone_pid == pid) { fprintf(f, "t=%d jogo fechando: parei de tocar na memoria dele, gerados=%lu\n", t, s.gen_frames); fclose(f); return 0; }
       if (t % 10 == 9) gpu_time_report(f);
       { static int32_t last_fix; if (s.rate_fix != last_fix) { fprintf(f, "t=%d o jogo voltou para 30 Hz: 60 Hz de novo (%d vezes)\n", t, s.rate_fix); last_fix = s.rate_fix; } }
       if (t % 5 == 2) enforce_needs(pid, f, s.calls);   /* outro patch mexeu em resolucao / motion blur? devolve */
