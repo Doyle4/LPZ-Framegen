@@ -55,21 +55,39 @@ static void notify(const char *msg) {
 #ifndef SZOMB
 #define SZOMB 5           /* sys/proc.h: zumbi */
 #endif
+#ifndef SSTOP
+#define SSTOP 4           /* sys/proc.h: parado ou suspenso */
+#endif
+#ifndef P_STOPPED
+#define P_STOPPED (0x20000 | 0x40000 | 0x80000)   /* sys/proc.h: P_STOPPED_SIG | _TRACE | _SINGLE */
+#endif
 static pid_t g_gone_pid;
-static int game_leaving(pid_t pid) {
+static int g_game_paused, g_last_stat, g_self_stop; static long g_last_flag;   /* g_self_stop: o proprio injetor congelou o jogo */
+/* 0 = rodando, 1 = parado/suspenso (0008: modo de repouso; espera sem tocar), 2 = saindo ou fechou (0007) */
+static int game_state(pid_t pid) {
   if (pid <= 0) return 0;
   static union { struct kinfo_proc ki; char raw[4096]; } u; size_t sz = sizeof u;
   int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
-  if (sysctl(mib, 4, &u, &sz, NULL, 0)) return errno == ESRCH;   /* sumiu: saindo; outro erro: nao bloqueia */
+  if (sysctl(mib, 4, &u, &sz, NULL, 0)) return errno == ESRCH ? 2 : 0;   /* sumiu: saindo; outro erro: nao bloqueia */
   if (sz < __builtin_offsetof(struct kinfo_proc, ki_stat) + 1) return 0;
-  return (u.ki.ki_flag & P_WEXIT) || u.ki.ki_stat == SZOMB;
+  g_last_stat = u.ki.ki_stat; g_last_flag = u.ki.ki_flag;
+  if ((u.ki.ki_flag & P_WEXIT) || u.ki.ki_stat == SZOMB) return 2;
+  if (u.ki.ki_stat == SSTOP || (u.ki.ki_flag & P_STOPPED)) return 1;
+  return 0;
+}
+static int game_blocked(pid_t pid) {   /* -1 = nao tocar agora */
+  if (pid == g_gone_pid) return 1;
+  int st = game_state(pid);
+  if (st == 2) { g_gone_pid = pid; return 1; }
+  if (st == 1 && !g_self_stop) { g_game_paused = 1; return 1; }
+  return 0;
 }
 static int lpz_copyin(pid_t pid, const void *b, intptr_t a, size_t n) {
-  if (pid == g_gone_pid || game_leaving(pid)) { g_gone_pid = pid; return -1; }
+  if (game_blocked(pid)) return -1;
   return kernel_proc_copyin(pid, b, a, n);
 }
 static int lpz_copyout(pid_t pid, intptr_t a, void *b, size_t n) {
-  if (pid == g_gone_pid || game_leaving(pid)) { g_gone_pid = pid; return -1; }
+  if (game_blocked(pid)) return -1;
   return kernel_proc_copyout(pid, a, b, n);
 }
 #define kernel_proc_copyin lpz_copyin
@@ -813,14 +831,15 @@ static void enforce_needs(pid_t pid, FILE *f, uint64_t calls) {
   if (!kernel_proc_copyout(pid, BASE + 0x62eadc0u, cur, 18) && memcmp(cur, want, 18) &&
       (!memcmp(cur, RES_ORIG, 18) || (cur[0] == 0xb8 && !memcmp(cur + 5, RES_TAIL, 13)))) fix_res = 1;
   if (!fix_mb[0] && !fix_mb[1] && !fix_res) return;
-  int frozen = !kill(pid, SIGSTOP);
-  if (!frozen || find_game() != pid) { if (frozen) kill(pid, SIGCONT); return; }   /* nao congelou ou o jogo esta saindo: desiste */
+  if (g_game_paused) return;   /* (0008) jogo suspenso: nao mexe */
+  int frozen = !kill(pid, SIGSTOP); g_self_stop = frozen;   /* (0008) o congelamento e nosso: as copias seguem */
+  if (!frozen || find_game() != pid) { if (frozen) kill(pid, SIGCONT); g_self_stop = 0; return; }   /* nao congelou ou o jogo esta saindo: desiste */
   /* com o jogo parado, confere de novo: so escreve se os bytes ainda sao os esperados */
   for (int i = 0; i < 2; i++) if (fix_mb[i] && (kernel_proc_copyout(pid, BASE + MB_RVA[i], cur, 6) || memcmp(cur, MB_ORIG, 6))) fix_mb[i] = 0;
   if (fix_res && (kernel_proc_copyout(pid, BASE + 0x62eadc0u, cur, 18) || !(!memcmp(cur, RES_ORIG, 18) || (cur[0] == 0xb8 && !memcmp(cur + 5, RES_TAIL, 13))))) fix_res = 0;
   for (int i = 0; i < 2; i++) if (fix_mb[i]) write_code(pid, BASE + MB_RVA[i], MB_PATCH, 6);
   if (fix_res) write_code(pid, BASE + 0x62eadc0u, want, 18);
-  kill(pid, SIGCONT);
+  kill(pid, SIGCONT); g_self_stop = 0;
   if (!fix_mb[0] && !fix_mb[1] && !fix_res) return;
   fprintf(f, "outro payload mudou o que a frame gen precisa (motion blur %d %d, resolucao %d): restaurado\n", fix_mb[0], fix_mb[1], fix_res);
   if (!g_enf_warned) { g_enf_warned = 1; notify("LPZ Framegen: another mod changed the resolution or motion blur. LPZ set them back"); }
@@ -1019,6 +1038,8 @@ int main(void) {
       for (int q = 0; q < 100; q++) {                /* controle: 100 leituras por segundo */
         if (g_web >= 0) web_poll(10); else usleep(10000);   /* espera atendendo a pagina */
         if (g_gone_pid == pid) break;                 /* (0007) o jogo esta fechando: nao toca mais nele */
+        if (g_game_paused) {                          /* (0008) parado/suspenso (repouso): so confere o estado, sem tocar */
+          int st = game_state(pid); if (st == 2) { g_gone_pid = pid; break; } if (st == 1) continue; g_game_paused = 0; }
         uint32_t b = 0; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, pad_buttons), &b, 4);
         struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
         menu_tick(pid, b, (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000, f);
@@ -1026,6 +1047,15 @@ int main(void) {
         if (s.stage == 5 && s.pipe_kind >= 1 && s.pipe_kind <= LP_NPIPES && (q & 1) == 0) gpu_time_sample(pid, &s);
       }
       if (g_gone_pid == pid) { fprintf(f, "t=%d jogo fechando: parei de tocar na memoria dele, gerados=%lu\n", t, s.gen_frames); fclose(f); return 0; }
+      { /* (0008) jogo parado/suspenso (modo de repouso): pausa tudo ate ele voltar a rodar */
+        static int was_paused; static uint64_t calls0; static int t_calls = -1, still_logged;
+        if (g_game_paused != was_paused) { was_paused = g_game_paused;
+          fprintf(f, "t=%d jogo %s (stat=%d flag=%#lx)\n", t, g_game_paused ? "parado/suspenso: pausei, sem tocar na memoria dele" : "rodando de novo: voltei", g_last_stat, g_last_flag);
+          t_calls = -1; }
+        if (g_game_paused) continue;
+        if (s.calls != calls0 || t_calls < 0) { calls0 = s.calls; t_calls = t; still_logged = 0; }
+        else if (t - t_calls >= 3 && !still_logged) { still_logged = 1; game_state(pid);
+          fprintf(f, "t=%d jogo sem trocar quadros ha %d s (stat=%d flag=%#lx)\n", t, t - t_calls, g_last_stat, g_last_flag); } }
       if (t % 10 == 9) gpu_time_report(f);
       { static int32_t last_fix; if (s.rate_fix != last_fix) { fprintf(f, "t=%d o jogo voltou para 30 Hz: 60 Hz de novo (%d vezes)\n", t, s.rate_fix); last_fix = s.rate_fix; } }
       if (t % 5 == 2) enforce_needs(pid, f, s.calls);   /* outro patch mexeu em resolucao / motion blur? devolve */

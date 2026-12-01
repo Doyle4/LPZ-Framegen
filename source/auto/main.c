@@ -58,8 +58,24 @@ static int launch(const unsigned char *p, const unsigned char *end) {
   while (p < end) { size_t n = end - p > 65536 ? 65536 : (size_t)(end - p); ssize_t w = write(s, p, n); if (w <= 0) { rc = -4; break; } p += w; }
   close(s); return rc;
 }
+#include <errno.h>
+#ifndef P_WEXIT
+#define P_WEXIT 0x02000   /* sys/proc.h: saindo */
+#endif
+#ifndef SZOMB
+#define SZOMB 5           /* sys/proc.h: zumbi */
+#endif
+static int game_leaving(pid_t pid) {   /* (0007/0008) o jogo esta fechando ou ja fechou: nao tocar nele */
+  if (pid <= 0) return 0;
+  static union { struct kinfo_proc ki; char raw[4096]; } u; size_t sz = sizeof u;
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+  if (sysctl(mib, 4, &u, &sz, NULL, 0)) return errno == ESRCH;
+  if (sz < __builtin_offsetof(struct kinfo_proc, ki_stat) + 1) return 0;
+  return (u.ki.ki_flag & P_WEXIT) || u.ki.ki_stat == SZOMB;
+}
 /* estado da rotina do 3o buffer (boot3): 2 = pronto, 3 = jogo em HDR (nada acrescentado; frame gen nao roda em HDR ainda) */
 static uint32_t third_buffer_state(pid_t pid) {
+  if (game_leaving(pid)) return 0;   /* (0008) */
   uint32_t st = 0; kernel_proc_copyout(pid, BASE + 0xE7C6F80, &st, 4); return st;
 }
 /* o desbloqueador (FPS Unlocker (leomars32012-cyber): FPS 30, resolucao, sombras, volumetricos, motion blur, correcoes) ja roda? */
@@ -177,7 +193,7 @@ int main(void) {
     /* rede de seguranca: o boot3 congela o jogo (SIGSTOP) para aplicar as correcoes; se ele cair no meio, o jogo
      * ficaria parado para sempre. Nos primeiros 30 s, manda SIGCONT a cada segundo (sem efeito se ja esta rodando). */
     int hdr = 0;
-    for (int t = 0; t < 600 && find_game() == pid; t++) {
+    for (int t = 0; t < 600 && find_game() == pid && !game_leaving(pid); t++) {   /* (0008) */
       if (t >= 3 && t < 30) kill(pid, SIGCONT);
       uint32_t st = third_buffer_state(pid);
       if (st == 2) { ok = 1; break; }
