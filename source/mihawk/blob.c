@@ -140,6 +140,15 @@ int mh_pad(int handle, uint8_t *data) {
   }
   return rc;
 }
+/* (0009) sceVideoOutSetFlipRate do jogo: menus e cutscenes pedem 30 Hz; com a frame gen rodando (60 Hz nosso) o pedido e
+ * registrado e segurado, para o jogo seguir a 60 FPS com quadros gerados. Fora disso passa direto. */
+__attribute__((section(".text.rate")))
+int mh_rate(int handle, int rate) {
+  struct mh_state *s = (struct mh_state *)MH_STATE_ADDR;
+  s->game_rate_calls++; s->game_rate_last = rate;
+  if (s->magic == MH_MAGIC && s->stage == 5 && !s->req_stop && s->rate_mode == 1 && rate != 0) { s->game_rate_held++; return 0; }
+  return ((fn_rate_t)s->fn_rate_game)(handle, rate);
+}
 __attribute__((section(".text.entry")))
 void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
   struct mh_state *s = (struct mh_state *)MH_STATE_ADDR;

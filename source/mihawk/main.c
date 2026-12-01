@@ -965,6 +965,15 @@ int main(void) {
     pad_rc = write_code(pid, MH_PAD_GOT, &pad_mine, 8);
   }
   fprintf(f, "controle: scePadReadState=%#lx gancho rc=%d\n", pad_orig, pad_rc);
+  /* (0009) 60 FPS em menus e cutscenes: o pedido de 30 Hz do jogo passa pelo blob. So troca se a GOT aponta mesmo para a
+   * funcao do sistema (outro mod pode ter trocado antes: entao fica como esta) */
+  uint64_t rate_orig = kernel_proc_getlong(pid, MH_RATE_GOT), rate_mine = MH_BLOB_ADDR + BLOB_RATE_OFF;
+  int rate_rc = -1;
+  if (rate_orig && rate_orig == s.fn_fliprate) {
+    kernel_proc_copyin(pid, &rate_orig, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, fn_rate_game), 8);
+    rate_rc = write_code(pid, MH_RATE_GOT, &rate_mine, 8);
+  }
+  fprintf(f, "taxa do jogo: sceVideoOutSetFlipRate=%#lx (sistema %#lx) gancho rc=%d\n", rate_orig, s.fn_fliprate, rate_rc);
   if (pad_rc != 0) { char ip[32], m[160];   /* (v1.2.1) sem gancho do controle o menu nao abre (visto no 7.00): manda para a pagina */
     if (web_ip(ip, sizeof ip)) snprintf(m, sizeof m, "LPZ Framegen: controller shortcut not available here. Change settings at http://%s:%d", ip, WEB_PORT);
     else snprintf(m, sizeof m, "LPZ Framegen: controller shortcut not available on this console");
@@ -1057,6 +1066,9 @@ int main(void) {
         else if (t - t_calls >= 3 && !still_logged) { still_logged = 1; game_state(pid);
           fprintf(f, "t=%d jogo sem trocar quadros ha %d s (stat=%d flag=%#lx)\n", t, t - t_calls, g_last_stat, g_last_flag); } }
       if (t % 10 == 9) gpu_time_report(f);
+      { static uint32_t last_held; if (s.game_rate_held != last_held && t % 10 == 0) {   /* (0009) */
+          fprintf(f, "t=%d o jogo pediu 30 Hz (menu/cutscene): segurado em 60 Hz (%u de %u pedidos, ultimo=%d)\n", t, s.game_rate_held, s.game_rate_calls, s.game_rate_last);
+          last_held = s.game_rate_held; } }
       { static int32_t last_fix; if (s.rate_fix != last_fix) { fprintf(f, "t=%d o jogo voltou para 30 Hz: 60 Hz de novo (%d vezes)\n", t, s.rate_fix); last_fix = s.rate_fix; } }
       if (t % 5 == 2) enforce_needs(pid, f, s.calls);   /* outro patch mexeu em resolucao / motion blur? devolve */
       {   /* rasgo na tela: o jogo pode pedir troca sem vsync; a rotina no jogo troca por vsync (arquivo /data/lpz/sem_vsync desliga) */
@@ -1182,6 +1194,7 @@ int main(void) {
     }
   }
   if (pad_rc == 0) { int r2 = write_code(pid, MH_PAD_GOT, &pad_orig, 8); fprintf(f, "controle devolvido rc=%d\n", r2); }
+  if (rate_rc == 0) { int r3 = write_code(pid, MH_RATE_GOT, &rate_orig, 8); fprintf(f, "taxa do jogo devolvida rc=%d\n", r3); }
   SETI(req_stop, 1);
   for (i = 0; i < 50; i++) { usleep(100000); RD(); if (s.stage == 9 || s.stage == -1 || s.stage == -2 || s.stage == -4) break; }
   fprintf(f, "taxa de troca: 60Hz rc=%#x  volta 30Hz rc=%#x\n", s.rc_rate, s.rc_rate_back);

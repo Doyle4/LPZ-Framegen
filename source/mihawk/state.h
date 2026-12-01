@@ -9,6 +9,7 @@
 #define MH_OFF_STREAM 0x70000ULL            /* igual a MP_OFF_STREAM do pipe.h */
 #define MH_STREAM_SLOT 0x8000ULL            /* streams: k=0, k=1, foto */
 #define MH_PAD_GOT    (0x400000ULL + 0xa3ea780)
+#define MH_RATE_GOT   (0x400000ULL + 0xa3eaab8)   /* (0009) sceVideoOutSetFlipRate na GOT do jogo (NID CBiu4mCE1DA) */
 #define MH_OFF_UI     0xC0000ULL            /* igual a MP_OFF_UI */
 #define MH_UI_ROWS 16
 #define MH_UI_COLS 44
@@ -68,6 +69,8 @@ struct mh_state {
   uint32_t dbl_pend_max, dbl_frames;     /* so dobra se a fila estiver em ate dbl_pend_max trocas pendentes */
   uint32_t game_flip_mode, force_vsync;  /* modo de troca que o jogo pede; 1 = nas trocas, modos sem vsync (2 hsync, 3/6 janela) viram vsync (sem rasgo) */
   uint64_t fn_vblank, vbl_count;         /* (0006) sceVideoOutGetVblankStatus: vblanks da tela (o injetor mede os Hz) */
+  uint64_t fn_rate_game;                 /* (0009) sceVideoOutSetFlipRate original (o jogo chama pelo blob) */
+  uint32_t game_rate_calls, game_rate_held; int32_t game_rate_last, rate_pad0009;   /* pedidos do jogo; segurados em 60 Hz; ultimo valor */
   uint8_t ui[MH_UI_BYTES];               /* copiado para va + MH_OFF_UI a cada quadro */
 };
 #define MH_STG_SIZE 0x100000ULL
