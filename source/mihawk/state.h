@@ -67,6 +67,7 @@ struct mh_state {
   int32_t gen_idx2, dbl_on;              /* gen_idx2: indice do 4o buffer (-1 = nao ha) */
   uint32_t dbl_pend_max, dbl_frames;     /* so dobra se a fila estiver em ate dbl_pend_max trocas pendentes */
   uint32_t game_flip_mode, force_vsync;  /* modo de troca que o jogo pede; 1 = nas trocas, modos sem vsync (2 hsync, 3/6 janela) viram vsync (sem rasgo) */
+  uint64_t fn_vblank, vbl_count;         /* (0006) sceVideoOutGetVblankStatus: vblanks da tela (o injetor mede os Hz) */
   uint8_t ui[MH_UI_BYTES];               /* copiado para va + MH_OFF_UI a cada quadro */
 };
 #define MH_STG_SIZE 0x100000ULL

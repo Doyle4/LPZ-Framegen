@@ -18,6 +18,7 @@ typedef uint32_t (*fn_wait_t)(uint32_t **, uint32_t, uint32_t, uint32_t, int);
 typedef int (*fn_rate_t)(int, int);
 typedef int (*fn_fstat_t)(int, uint64_t *);
 typedef int (*fn_usleep_t)(unsigned);
+typedef int (*fn_vblank_t)(int, uint64_t *);   /* (0006) sceVideoOutGetVblankStatus: [0] = vblanks */
 typedef int (*fn_padread_t)(int, uint8_t *);
 typedef int (*fn_grow_t)(void *, uint32_t, void *);   /* rotina do jogo para lista cheia: (lista, palavras, contexto) */
 struct agc_cb { uint32_t *bottom, *top, *up, *down; };
@@ -157,6 +158,7 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
           uint64_t st[16]; for (int q = 0; q < 16; q++) st[q] = 0;
           uint32_t lo, hi; __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
           ((fn_fstat_t)s->fn_flipstatus)(handle, st);
+          if (s->fn_vblank) { uint64_t vb[8]; for (int q = 0; q < 8; q++) vb[q] = 0; if (!((fn_vblank_t)s->fn_vblank)(handle, vb)) s->vbl_count = vb[0]; }
           uint32_t r = s->ring_i++ & 31;
           uint64_t now = ((uint64_t)hi << 32) | lo, before = s->ring[(r - 1) & 31].tsc;
           s->ring[r].tsc = now; s->ring[r].flips = st[0]; s->ring[r].last_flip_tsc = st[2];
