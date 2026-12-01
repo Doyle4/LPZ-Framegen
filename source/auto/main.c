@@ -72,6 +72,7 @@ static int unlocker_running(void) {
   free(buf); return found;
 }
 #include <time.h>
+#include <sys/time.h>
 #define NO_LSFG
 #include "../mihawk/state.h"
 #include "../mihawk/menu_logic.h"   /* o mesmo menu do jogo, para a pagina */
@@ -109,14 +110,34 @@ static void upgrade_clean(void) {
   char line[120]; snprintf(line, sizeof line, "atualizado de %s para %s: %d arquivos de teste apagados, config revisado", v[0] ? v : "versao antiga", LPZ_VERSION, n); logf2(line);
 }
 static int g_web_want = 1;   /* a porta fica com o injetor enquanto ele roda */
+/* (correcao 0002, ideia do thegl0w) um LPZ por vez: o launcher que esta rodando carimba /data/lpz/auto.pid com o seu pid,
+ * o horario do boot do console e a hora, a cada 5 s. Um segundo launcher que acha um carimbo recente (menos de 15 s) do
+ * mesmo boot sai sem tocar em nada. (Conferir pelo nome do processo nao funciona no console.) */
+static long boot_time(void) {
+  int mib[2] = {CTL_KERN, KERN_BOOTTIME}; struct timeval tv; size_t sz = sizeof tv;
+  return sysctl(mib, 2, &tv, &sz, NULL, 0) ? 0 : (long)tv.tv_sec;
+}
+static void heartbeat(void) {   /* no maximo a cada 5 s: um arquivo de ~40 bytes */
+  static long last; long now = (long)time(NULL); if (last && now - last < 5) return; last = now;
+  FILE *pf = fopen("/data/lpz/auto.pid", "w"); if (pf) { fprintf(pf, "%d %ld %ld\n", getpid(), boot_time(), now); fclose(pf); }
+}
+static int another_launcher(void) {
+  FILE *pf = fopen("/data/lpz/auto.pid", "r"); int op = 0; long ob = 0, ot = 0;
+  if (pf) { if (fscanf(pf, "%d %ld %ld", &op, &ob, &ot) != 3) op = 0; fclose(pf); }
+  long now = (long)time(NULL);
+  if (op > 0 && op != getpid() && ob && ob == boot_time() && now - ot >= 0 && now - ot < 15) return 1;
+  heartbeat(); return 0;
+}
 static void idle(int secs) {   /* espera atendendo a pagina */
   time_t end = time(NULL) + secs;
-  for (;;) { time_t now = time(NULL); if (now >= end) return;
+  for (;;) { time_t now = time(NULL); heartbeat(); if (now >= end) return;
     if (g_web_want && g_web < 0) web_open();
     if (g_web >= 0) web_poll(1000); else sleep(1); }
 }
 int main(void) {
   mkdir("/data/lpz", 0777);
+  /* (0002) antes de abrir o log: o auto.txt e do launcher que ja esta rodando */
+  if (another_launcher()) { notify("LPZ Framegen: already running - restart the console to load a different version"); return 1; }
   g_log = fopen("/data/lpz/auto.txt", "w");
   logf2("lpz framegen auto: residente");
   logf2("passo 1: limpeza de atualizacao");
@@ -128,7 +149,7 @@ int main(void) {
   logf2("passo 3: abrindo a pagina (porta 7979)");
   { int wo = web_open(); char l3[64]; snprintf(l3, sizeof l3, "passo 3: pagina rc=%d", wo); logf2(l3); }
   logf2("passo 4: buscando o IP");
-  { char ip[32] = "", m[160]; for (int i = 0; i < 10 && !web_ip(ip, sizeof ip); i++) sleep(1);   /* (a rede pode demorar no boot) */
+  { char ip[32] = "", m[160]; for (int i = 0; i < 10 && !web_ip(ip, sizeof ip); i++) { heartbeat(); sleep(1); }   /* (a rede pode demorar no boot) */
     { char l5[80]; snprintf(l5, sizeof l5, "passo 5: IP=%s, mandando a notificacao", ip[0] ? ip : "(nenhum)"); logf2(l5); }
     if (ip[0]) snprintf(m, sizeof m, "LPZ Framegen: active. Settings: http://%s:%d", ip, WEB_PORT); else snprintf(m, sizeof m, "LPZ Framegen: automatic frame generation active");
     notify(m); }
