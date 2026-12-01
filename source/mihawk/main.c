@@ -133,11 +133,21 @@ static void player_id_load(void) {
   g_player_id[6] = 0;
   i = fopen("/data/lpz/id.txt", "w"); if (i) { fprintf(i, "%s\n", g_player_id); fclose(i); }
 }
-static unsigned send_report(FILE *f) {
+/* (0011) o que o report resume no topo (preenchido ao longo da sessao) */
+static int g_hdr;
+static struct { int hz, pauses, pad_rc, rate_rc, enforced, prev_end; } g_diag = {0, 0, -1, -1, 0, -1};
+static unsigned send_report(FILE *f, const struct mh_state *st) {
   if (!LPZ_HAS_REPORT) { fprintf(f, "report: esta build nao envia (sem report_topic.h)\n"); return 0; }
   FILE *lf = fopen("/data/lpz/mihawk.txt", "rb");   /* o log desta sessao */
   if (!lf) { fprintf(f, "report: sem log\n"); return 0; }
-  static char body[200000]; size_t n = fread(body, 1, sizeof body, lf); fclose(lf);
+  static char body[200000]; uint32_t fw0 = kernel_get_fw_version();
+  size_t n = (size_t)snprintf(body, 2048, "resumo: " LPZ_VERSION " fw %x.%02x ID %s | tela %d Hz | hdr %d | jogo pediu 30 Hz %u (segurados %u) | voltou a 30 Hz %d"
+      " | pausas (repouso) %d | gancho controle %d taxa %d | outro mod mexeu %d | gerados %lu chamadas %lu | sessao anterior %s\n\n",
+      (fw0 >> 24) & 0xff, (fw0 >> 16) & 0xff, g_player_id, g_diag.hz, g_hdr, st->game_rate_calls, st->game_rate_held, st->rate_fix,
+      g_diag.pauses, g_diag.pad_rc, g_diag.rate_rc, g_diag.enforced, st->gen_frames, st->calls,
+      g_diag.prev_end < 0 ? "-" : g_diag.prev_end ? "normal" : "no meio");
+  if (n >= 2048) n = 2047;
+  n += fread(body + n, 1, sizeof body - n, lf); fclose(lf);
   { FILE *pf = fopen("/data/lpz/mihawk_prev.txt", "rb");   /* (0010) a sessao anterior junto: o crash fica nela */
     if (pf) { static const char sep[] = "\n\n===== sessao anterior (mihawk_prev.txt), ultimos 60 KB =====\n";
       fseek(pf, 0, SEEK_END); long ps = ftell(pf); fseek(pf, ps > 60000 ? ps - 60000 : 0, SEEK_SET);
@@ -151,8 +161,8 @@ static unsigned send_report(FILE *f) {
   if (sk >= 0 && !connect(sk, ai->ai_addr, ai->ai_addrlen)) {
     char hdr[512]; uint32_t fw = kernel_get_fw_version();
     int hl = snprintf(hdr, sizeof hdr, "PUT /%s HTTP/1.1\r\nHost: ntfy.sh\r\nFilename: LPZ_LOG_%05X.txt\r\n"
-                      "Title: LPZ report %05X ID %s\r\nMessage: " LPZ_VERSION " fw %x.%02x\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
-                      report_topic(), code, code, g_player_id, (fw >> 24) & 0xff, (fw >> 16) & 0xff, n);
+                      "Title: LPZ report %05X ID %s\r\nMessage: " LPZ_VERSION " fw %x.%02x hz %d hdr %d\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+                      report_topic(), code, code, g_player_id, (fw >> 24) & 0xff, (fw >> 16) & 0xff, g_diag.hz, g_hdr, n);
     if (send(sk, hdr, hl, 0) == hl) { size_t sent = 0; while (sent < n) { ssize_t w = send(sk, body + sent, n - sent, 0); if (w <= 0) break; sent += (size_t)w; }
       char rsp[64] = {0}; recv(sk, rsp, sizeof rsp - 1, 0); ok = sent == n && !strncmp(rsp + 9, "200", 3);
       fprintf(f, "report %05X: enviado %zu bytes, resposta %.12s\n", code, sent, rsp); }
@@ -187,7 +197,7 @@ static int write_code(pid_t pid, intptr_t addr, const void *buf, size_t len) {
 
 /* ---------------------------------------------------------------- descritores GFX10 */
 static uint64_t g_va, g_game[2], g_gen;
-static int g_hdr;                  /* o jogo roda em HDR (formato de tela 24) */
+                                   /* g_hdr (declarado antes do send_report): o jogo roda em HDR (formato de tela 24) */
 static uint32_t g_disp_fmt = 56;   /* buffers de tela: 56 = 8_8_8_8 (SDR, formato 28 do jogo); 50 = 2_10_10_10 (HDR, formato 24) */   /* g_gen: 3o buffer de tela (boot3) */
 static uint64_t img_addr(int i) { return g_va + MP_OFF_IMAGES + MP_IMAGES[i].off; }
 static void tdesc(uint32_t *d, uint64_t addr, uint32_t w, uint32_t h, uint32_t layers, uint32_t fmt, uint32_t sw) {
@@ -846,6 +856,7 @@ static void enforce_needs(pid_t pid, FILE *f, uint64_t calls) {
   if (fix_res) write_code(pid, BASE + 0x62eadc0u, want, 18);
   kill(pid, SIGCONT); g_self_stop = 0;
   if (!fix_mb[0] && !fix_mb[1] && !fix_res) return;
+  g_diag.enforced++;   /* (0011) */
   fprintf(f, "outro payload mudou o que a frame gen precisa (motion blur %d %d, resolucao %d): restaurado\n", fix_mb[0], fix_mb[1], fix_res);
   if (!g_enf_warned) { g_enf_warned = 1; notify("LPZ Framegen: another mod changed the resolution or motion blur. LPZ set them back"); }
 }
@@ -885,6 +896,7 @@ int main(void) {
       remove("/data/lpz/mihawk_prev.txt"); rename("/data/lpz/mihawk.txt", "/data/lpz/mihawk_prev.txt"); } }
   FILE *f = fopen("/data/lpz/mihawk.txt", "w"); if (!f) return 1;
   setvbuf(f, NULL, _IONBF, 0);
+  g_diag.prev_end = prev_end;   /* (0011) */
   if (prev_end >= 0) fprintf(f, "sessao anterior: %s (log em mihawk_prev.txt)\n", prev_end ? "terminou normal" : "terminou no meio (queda, kernel panic, repouso ou console desligado)");
 #ifdef NO_LSFG
   { char why[96]; g_has_lsfg = lp_pack_load("/data/lpz/lossless.pack", why, sizeof why); snprintf(g_pack_msg, sizeof g_pack_msg, "%s", why); }   /* Lossless do proprio jogador */
@@ -978,7 +990,7 @@ int main(void) {
     kernel_proc_copyin(pid, &pad_orig, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, fn_padread), 8);
     pad_rc = write_code(pid, MH_PAD_GOT, &pad_mine, 8);
   }
-  fprintf(f, "controle: scePadReadState=%#lx gancho rc=%d\n", pad_orig, pad_rc);
+  fprintf(f, "controle: scePadReadState=%#lx gancho rc=%d\n", pad_orig, pad_rc); g_diag.pad_rc = pad_rc;
   /* (0009) 60 FPS em menus e cutscenes: o pedido de 30 Hz do jogo passa pelo blob. So troca se a GOT aponta mesmo para a
    * funcao do sistema (outro mod pode ter trocado antes: entao fica como esta) */
   uint64_t rate_orig = kernel_proc_getlong(pid, MH_RATE_GOT), rate_mine = MH_BLOB_ADDR + BLOB_RATE_OFF;
@@ -987,7 +999,7 @@ int main(void) {
     kernel_proc_copyin(pid, &rate_orig, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, fn_rate_game), 8);
     rate_rc = write_code(pid, MH_RATE_GOT, &rate_mine, 8);
   }
-  fprintf(f, "taxa do jogo: sceVideoOutSetFlipRate=%#lx (sistema %#lx) gancho rc=%d\n", rate_orig, s.fn_fliprate, rate_rc);
+  fprintf(f, "taxa do jogo: sceVideoOutSetFlipRate=%#lx (sistema %#lx) gancho rc=%d\n", rate_orig, s.fn_fliprate, rate_rc); g_diag.rate_rc = rate_rc;
   if (pad_rc != 0) { char ip[32], m[160];   /* (v1.2.1) sem gancho do controle o menu nao abre (visto no 7.00): manda para a pagina */
     if (web_ip(ip, sizeof ip)) snprintf(m, sizeof m, "LPZ Framegen: controller shortcut not available here. Change settings at http://%s:%d", ip, WEB_PORT);
     else snprintf(m, sizeof m, "LPZ Framegen: controller shortcut not available on this console");
@@ -1073,7 +1085,7 @@ int main(void) {
       if (g_gone_pid == pid) { fprintf(f, "t=%d jogo fechando: parei de tocar na memoria dele, gerados=%lu\n", t, s.gen_frames); fclose(f); return 0; }
       { /* (0008) jogo parado/suspenso (modo de repouso): pausa tudo ate ele voltar a rodar */
         static int was_paused; static uint64_t calls0; static int t_calls = -1, still_logged;
-        if (g_game_paused != was_paused) { was_paused = g_game_paused;
+        if (g_game_paused != was_paused) { was_paused = g_game_paused; if (g_game_paused) g_diag.pauses++;   /* (0011) */
           fprintf(f, "t=%d jogo %s (stat=%d flag=%#lx)\n", t, g_game_paused ? "parado/suspenso: pausei, sem tocar na memoria dele" : "rodando de novo: voltei", g_last_stat, g_last_flag);
           t_calls = -1; }
         if (g_game_paused) continue;
@@ -1105,7 +1117,7 @@ int main(void) {
           g_report_req = 0; ui_push(pid);
           goto report_done;
         }
-        fflush(f); unsigned c = send_report(f); char m[120];
+        fflush(f); unsigned c = send_report(f, &s); char m[120];
         if (c) { rf = fopen("/data/lpz/report_envios", "w");
           if (rf) { fprintf(rf, "%ld\n", (long)now); for (int i = 0; i < nl && i < 2; i++) fprintf(rf, "%ld\n", last[i]); fclose(rf); } }
         if (c) { snprintf(g_msg, sizeof g_msg, "  Sent! Your ID: %s", g_player_id); snprintf(m, sizeof m, "LPZ Framegen: problem report sent (code %05X). Thanks!", c); }
@@ -1185,7 +1197,7 @@ int main(void) {
         static uint64_t vb0; static int vt0 = -1, hz_logged, hz120_warned;
         if (s.vbl_count && (vt0 < 0 || t - vt0 >= 5)) {
           if (vt0 >= 0 && s.vbl_count > vb0) {
-            double hz = (double)(s.vbl_count - vb0) / (t - vt0);
+            double hz = (double)(s.vbl_count - vb0) / (t - vt0); g_diag.hz = (int)(hz + 0.5);   /* (0011) */
             if (!hz_logged || (hz > 90) != (hz_logged > 90)) { fprintf(f, "t=%d tela: %.0f Hz\n", t, hz); hz_logged = (int)hz; }
             if (hz > 90 && !hz120_warned) { hz120_warned = 1;
               notify("LPZ Framegen: your PS5 is outputting 120 Hz. LPZ is made for 60 Hz: turn off 120 Hz output (or the 120 Hz patch) for smooth 60 FPS"); }
