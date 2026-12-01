@@ -9,23 +9,28 @@ Frame generation injected into a PS5 game on a jailbroken **base PS5**: the game
 Built and tested against one title so far: **PPSA38500**. Two frame generators are available:
 
 - **MihawkGen** (built in, works for everyone): a small neural network that runs on the PS5's own GPU.
-- **Lossless** (optional): the frame generation from **Lossless Scaling**. LPZ does not include it. If you own Lossless Scaling, the [LPZ Lossless Builder](#lossless-generator-optional) turns your own copy into a file the PS5 can load.
+- **Lossless** (optional): the frame generation from **Lossless Scaling**. LPZ does not include it. If you own Lossless Scaling, the [LPZ Lossless Builder](https://lilpez.github.io/LPZ-Framegen/builder/) turns your own copy into a file the PS5 can load ([how](#lossless-generator-optional)).
 
 On top of either one, **Guard** uses the game's own motion vectors and depth to fix what the generator gets wrong: the character's head and hair, subtitles copied by the generator, the dark band at the screen edge, and text that smears when it moves.
 
 ## What's new in v1.2
 
-- **Character fix rebuilt.** The head and upper body no longer flicker or vanish when you spin the camera. The character is now taken from the real frame inside her outline, instead of being guessed pixel by pixel.
+### The three most requested
+
+1. **HDR.** Leave HDR on and LPZ just works: frame generation runs in HDR, with a notification that this mode is experimental. Turn HDR off for the best image. [Details](#hdr-experimental)
+2. **Lossless Scaling frame generation.** If you own Lossless Scaling, open the [LPZ Lossless Builder](https://lilpez.github.io/LPZ-Framegen/builder/), drop your own `Lossless.dll` and copy the file it makes to the PS5. It runs in your browser: your file is not uploaded anywhere. [Step by step](#lossless-generator-optional)
+3. **Character fix.** The head and upper body no longer flicker or vanish when you spin the camera: the character is now taken from the real frame inside her outline, instead of being guessed pixel by pixel.
+
+### Also new
+
 - **Subtitle fix.** No more copies of the subtitle above and below the text while you drive.
 - **Car shadow fix.** The part of the screen under your car is left to the generator, which removed the split line and the flickering shadow behind the car.
-- **Two generators, two presets.** Pick the generator (MihawkGen or Lossless) and, separately, the preset (Balanced or Performance).
-- **Performance preset is much lighter.** About 1.5 ms less GPU time per frame with MihawkGen; the game stays at its full 30 FPS more often.
-- **Motion blur (optional).** A soft blur on moving scenery that makes 60 FPS feel smoother. Your character, your car and the HUD stay sharp.
-- **New in-game menu.** Cleaner, with a short explanation under every option.
-- **Lossless from your own copy.** The LPZ Lossless Builder runs in your browser; your file never leaves your computer.
-- **HDR (experimental).** With HDR on, LPZ now just works in HDR and tells you the mode is experimental. See [HDR](#hdr-experimental).
-- **Report a problem.** Sends the LPZ log from the menu, tagged with your own ID.
-- **Fixes:** frame generation now starts at launch at 60% resolution; no screen tearing when the game asks for a flip without vsync; the game no longer jumps to 60 FPS with frame generation off; LPZ puts resolution and motion blur back if another patch changes them while you play; resolution in the menu is limited to the values that work (50% and 60%).
+- **Generator and preset, separately.** Pick the generator (MihawkGen or Lossless) and the preset (Performance or Balanced).
+- **Performance preset is much lighter.** About 1.5 ms less GPU time per frame with MihawkGen.
+- **Motion blur (optional).** A soft blur on moving scenery; your character, your car and the HUD stay sharp.
+- **New in-game menu,** with a short explanation under every option.
+- **Report a problem,** from the menu, tagged with your own ID.
+- **Fixes:** frame generation starts at launch at 60% resolution; no screen tearing when the game asks for a flip without vsync; the game no longer jumps to 60 FPS with frame generation off; resolution and motion blur are put back if another patch changes them; resolution in the menu is limited to 50% and 60%.
 
 ## Requirements
 
@@ -104,7 +109,7 @@ The *More settings* page also shows **your ID** (6 letters and numbers). It is r
 
 Lossless Scaling is a paid app by THS. **LPZ does not include any of it.** If you own it, you can build a small file from your own copy that LPZ loads on the PS5:
 
-1. Open the **LPZ Lossless Builder**: download `LPZ-Lossless-Builder.zip` from the [latest release](https://github.com/Lilpez/LPZ-Framegen/releases/latest), unzip it and open `index.html` in Chrome, Edge or Firefox. It works on Windows, macOS and Linux.
+1. Open the **[LPZ Lossless Builder](https://lilpez.github.io/LPZ-Framegen/builder/)** in Chrome, Edge or Firefox, on Windows, macOS or Linux. Nothing to install. (Prefer to keep it offline? `LPZ-Lossless-Builder.zip` in the [latest release](https://github.com/Lilpez/LPZ-Framegen/releases/latest) has the same page: unzip it and open `index.html`.)
 2. Find `Lossless.dll` in your Lossless Scaling folder, usually
    `C:\Program Files (x86)\Steam\steamapps\common\Lossless Scaling\Lossless.dll`
    (in Steam: right click Lossless Scaling > Manage > Browse local files).
@@ -142,13 +147,13 @@ Settings are saved in `/data/lpz/config.txt`. Logs are in `/data/lpz/*.txt`.
 
 | Request | Status |
 | --- | --- |
+| HDR support | v1.2 (experimental, works with HDR on) |
+| Lossless Scaling frame generation | v1.2, from your own copy |
 | Head and upper body flicker when spinning the camera | Fixed in v1.2 (character fix) |
 | Subtitles tearing / doubling while driving | Fixed in v1.2 (subtitle fix) |
 | Frame generation never starting at 60% resolution | Fixed in v1.2 |
 | Game crashing above 60% resolution | Menu limited to 50% / 60% |
 | Screen tearing | Fixed in v1.2 (vsync forced) |
-| HDR support | Experimental in v1.2 |
-| Lossless Scaling frame generation | v1.2, from your own copy |
 | Menu not opening on some consoles | Investigating |
 | Working together with other game patches | Investigating |
 | Firmware 9.60 | Investigating |
