@@ -2,9 +2,11 @@
 
 Frame generation injected into a PS5 game on a jailbroken **base PS5**: the game runs at a locked 30 FPS and LPZ Framegen inserts a generated frame between every two real ones, so the TV gets **60 frames per second**. Research code.
 
-![30 FPS vs 60 FPS with LPZ Framegen, slowed down](assets/compare.gif)
+![30 FPS vs 60 FPS on foot, slowed down 4x](assets/compare_onfoot.gif)
 
-*Same 2 seconds of driving, slowed down 4x. Left: the game's 30 FPS. Right: 60 FPS with LPZ Framegen. Recorded on a base PS5 with the console's own recorder.*
+![30 FPS vs 60 FPS driving, slowed down 4x](assets/compare_driving.gif)
+
+*v1.2, MihawkGen, Performance preset. Same 1.5 seconds on both sides, slowed down 4x. Right: 60 FPS with LPZ Framegen, as recorded by the console. Left: the same recording with every other frame left out, which is what 30 FPS looks like. Full-speed comparison of all four modes in the [v1.2 release](https://github.com/Lilpez/LPZ-Framegen/releases/tag/v1.2).*
 
 Built and tested against one title so far: **PPSA38500**. Two frame generators are available:
 
