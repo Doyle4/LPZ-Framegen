@@ -1011,7 +1011,11 @@ int main(void) {
   for (i = 0; i < 50; i++) { usleep(100000); RD(); if (s.stage == 3 || s.stage < 0) break; }
   fprintf(f, "alocacao: stage=%d fmt=%d rc_alloc=%#x rc_map=%#x va=%#lx stg=%#lx\n", s.stage, s.fmt, s.rc_alloc, s.rc_map, s.va, s.stg);
   g_disp_fmt = s.fmt == 24 ? 50u : 56u;
-  g_hdr = s.fmt == 24; g_hdr_now = g_hdr;   /* HDR: os buffers de tela (os do jogo e o nosso) sao palavras 2:10:10:10, em PQ */
+  g_hdr = s.fmt == 24; g_hdr_now = g_hdr;
+  if (g_hdr && access("/data/lpz/hdr_avisado", F_OK)) {   /* (0013) uma vez por console */
+    FILE *ha = fopen("/data/lpz/hdr_avisado", "w"); if (ha) fclose(ha);
+    notify("LPZ Framegen: HDR mode is experimental and doesn't use the game's motion vectors, so fast motion can look doubled. For the best image, turn HDR off in the PS5 settings"); }
+     /* HDR: os buffers de tela (os do jogo e o nosso) sao palavras 2:10:10:10, em PQ */
   if (g_hdr) { fprintf(f, "HDR: buffers de tela de 10 bits (formato 24), descritores como 2_10_10_10; Guard %s\n", g_hdr_guard ? "ligado" : "parado (hdr_guard=0)");
     notify("LPZ Framegen: HDR detected - running in experimental HDR mode. Turn HDR off for the best experience"); }
   if (g_hdr) { apply_live(pid); ui_push(pid); }   /* as chaves do Guard (paradas em HDR) valem antes de montar o pipe */
