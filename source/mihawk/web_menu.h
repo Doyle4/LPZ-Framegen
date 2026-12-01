@@ -15,6 +15,7 @@ static void web_before(void);
 static void web_after(void);
 
 static int web_open(void) {
+  if (!g_network) return 0;   /* (0012) network=0: sem pagina */
   if (g_web >= 0) return 1;
   int s = socket(AF_INET, SOCK_STREAM, 0); if (s < 0) return 0;
   int one = 1; setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -25,6 +26,7 @@ static int web_open(void) {
 static void web_close(void) { if (g_web >= 0) { close(g_web); g_web = -1; } }
 /* IP do console na rede local (UDP "conectado" nao manda nada; so escolhe a interface) */
 static int web_ip(char *out, size_t n) {
+  if (!g_network) return 0;   /* (0012) sem pagina: os avisos nao mostram o endereco */
   int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return 0;
   struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_port = htons(53); a.sin_addr.s_addr = inet_addr("1.1.1.1");
   int ok = 0;

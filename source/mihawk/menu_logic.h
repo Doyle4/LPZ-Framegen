@@ -87,7 +87,7 @@ static int g_vg_hold = 0;    /* vetores do jogo: frame gen segurada ate achar as
 static int g_ib = 0;  /* desligado: no PS5 o INDIRECT_BUFFER vindo da lista do jogo travou a abertura */                                   /* lista por INDIRECT_BUFFER (lista_ib=0 desliga) */
 static int g_hdr_opt = 1, g_hdr_boot = 1;   /* "hdr=1": frame gen tambem com o jogo em HDR (experimental; o boot3 le ao abrir o jogo) */
 static int g_vig_boot = 1;   /* o que valia quando o jogo abriu (o boot3 aplica na abertura) */
-static int g_hdr_guard = 1, g_no_vig = 1, g_weather = 1, g_weather_boot = 1;   /* (0004) g_weather: correcao de clima embutida */
+static int g_hdr_guard = 1, g_no_vig = 1, g_weather = 1, g_weather_boot = 1, g_network = 1;   /* (0012) g_network: 0 = sem pagina e sem report */   /* (0004) g_weather: correcao de clima embutida */
 static int g_hdr_guard_dummy_0004;   /* em HDR fica o gerador puro (30/11: a textura de vetores do jogo chega com LIXO em HDR; "hdr_guard=1" so para teste); "no_vignette=0": vignette do jogo (o boot3 le) */
 static int g_hdr_now = 0;                   /* o jogo esta em HDR nesta sessao (o injetor preenche) */
 static int g_modo_saved = 0, g_fluxo_saved = 0;        /* modo/fluxo gravados: so depois de 10 s rodando sem problema */
@@ -112,6 +112,7 @@ static void settings_load(void) {
       if (cfg_int(l, "hdr_mode", &v)) g_hdr_opt = v != 0;   /* (a chave antiga "hdr" e ignorada) */
       if (cfg_int(l, "hdr_guard", &v)) g_hdr_guard = v != 0;
       if (cfg_int(l, "no_vignette", &v)) g_no_vig = v != 0;
+      if (cfg_int(l, "network", &v)) g_network = v != 0;   /* (0012, ideia da danidomi) */
       if (cfg_int(l, "weather_fix", &v)) g_weather = v != 0;   /* (0004, danidomi) 0 = correcao de clima embutida desligada */
       if (cfg_int(l, "gfx_leve", &v)) g_set.gfx = v == 0;   /* gfx: 1 = como o jogo vem (padrao), 0 = sombras/volumetricos leves */
       if (cfg_int(l, "vg_etapa", &v)) g_vg_stage = v;
@@ -139,8 +140,8 @@ static void settings_load(void) {
 static void settings_save(void) {
   FILE *c = fopen(CFG_PATH, "w");
   if (c) {
-    fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nno_vignette=%d\nweather_fix=%d\n",
-            g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], !g_set.gfx, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_no_vig, g_weather);
+    fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nno_vignette=%d\nweather_fix=%d\nnetwork=%d\n",
+            g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], !g_set.gfx, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_no_vig, g_weather, g_network);
     fclose(c);
   }
 }

@@ -137,6 +137,7 @@ static void player_id_load(void) {
 static int g_hdr;
 static struct { int hz, pauses, pad_rc, rate_rc, enforced, prev_end; } g_diag = {0, 0, -1, -1, 0, -1};
 static unsigned send_report(FILE *f, const struct mh_state *st) {
+  if (!g_network) { fprintf(f, "report: desligado (network=0 no config)\n"); return 0; }   /* (0012) */
   if (!LPZ_HAS_REPORT) { fprintf(f, "report: esta build nao envia (sem report_topic.h)\n"); return 0; }
   FILE *lf = fopen("/data/lpz/mihawk.txt", "rb");   /* o log desta sessao */
   if (!lf) { fprintf(f, "report: sem log\n"); return 0; }
@@ -1121,6 +1122,7 @@ int main(void) {
         if (c) { rf = fopen("/data/lpz/report_envios", "w");
           if (rf) { fprintf(rf, "%ld\n", (long)now); for (int i = 0; i < nl && i < 2; i++) fprintf(rf, "%ld\n", last[i]); fclose(rf); } }
         if (c) { snprintf(g_msg, sizeof g_msg, "  Sent! Your ID: %s", g_player_id); snprintf(m, sizeof m, "LPZ Framegen: problem report sent (code %05X). Thanks!", c); }
+        else if (!g_network) { snprintf(g_msg, sizeof g_msg, "  Network is off (network=0)"); snprintf(m, sizeof m, "LPZ Framegen: reports are off (network=0 in config.txt)"); }   /* (0012) */
         else { snprintf(g_msg, sizeof g_msg, "  Couldn't send. Check the internet"); snprintf(m, sizeof m, "LPZ Framegen: couldn't send the report. Check the PS5 internet connection"); }
         notify(m); g_report_req = 0; ui_push(pid);
       }
