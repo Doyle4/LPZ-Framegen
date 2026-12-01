@@ -167,7 +167,12 @@ int main(void) {
     if (r) { idle(10); continue; }
     /* 2. espera o jogo abrir e o 3o buffer ser registrado */
     pid_t pid = -1;
-    for (;;) { pid = find_game(); if (pid > 0) break; idle(1); }
+    /* (correcao 0003) o boot3 desiste depois de 10 min sem o jogo (ele vigia a cada 1 ms); sem ele ninguem prepara o jogo:
+     * dispara de novo, logo depois de ele sair (601 s), ate o jogo abrir */
+    { time_t t0 = time(NULL);
+      for (;;) { pid = find_game(); if (pid > 0) break; idle(1);
+        if (time(NULL) - t0 >= 601) { r = launch(elf_boot3, elf_boot3_end); t0 = time(NULL);
+          snprintf(line, sizeof line, "ciclo %d: 10 min sem o jogo, boot3 disparado de novo rc=%d", ciclo, r); logf2(line); } } }
     int ok = 0;
     /* rede de seguranca: o boot3 congela o jogo (SIGSTOP) para aplicar as correcoes; se ele cair no meio, o jogo
      * ficaria parado para sempre. Nos primeiros 30 s, manda SIGCONT a cada segundo (sem efeito se ja esta rodando). */
