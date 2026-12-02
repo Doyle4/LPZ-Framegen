@@ -169,6 +169,16 @@ static const struct fix_site WEATHER_FIX[] = {
   {0x14e742cu, 6, {0x44,0x0f,0xb7,0x4c,0xfe,0x10}, {0x41,0xb9,0xb5,0x00,0x00,0x00}},
   {0x14e7421u, 9, {0x48,0x8b,0x74,0xd6,0x08,0x48,0x8d,0x3c,0xbf}, {0x6b,0xc0,0x43,0x66,0x0f,0x1f,0x44,0x00,0x00}},
 };
+#ifdef LPZ_SKIP_INTRO
+/* (0028, so na build de teste: -DLPZ_SKIP_INTRO) pula o video do logo da Rockstar na abertura. "Skip intro logos" do
+ * VI-Patch (ZiZc3, github.com/ZiZc3/VI-Patch), mesmos bytes. Originais conferidos no eboot 01.002.001: 9 bytes livres
+ * (int3) e o jmp que a rotina passa a usar; se outro patch ja aplicou, fica como esta. */
+static const struct fix_site INTRO_FIX[] = {
+  {0x4477f43u, 9, {0xcc,0xcc,0xcc,0xcc,0xcc,0xcc,0xcc,0xcc,0xcc}, {0xc7,0x47,0x08,0x01,0x00,0x00,0x00,0xeb,0x0f}},
+  {0x4477f50u, 16, {0xe9,0x4b,0xe8,0xff,0xff,0xcc,0xcc,0xcc,0xcc,0xcc,0xcc,0xcc,0xcc,0xcc,0xcc,0xcc},
+                   {0x81,0x7f,0x04,0xa4,0x5f,0x0e,0x05,0x75,0x02,0xeb,0xe8,0xe9,0x40,0xe8,0xff,0xff}},
+};
+#endif
 /* graficos para a frame gen (enderecos do jogo 01.002.001; so aplica se o original bater):
  *   motion blur desligado (o borrao estraga o quadro gerado), sombras e volumetricos mais leves (folga de GPU
  *   para a frame gen manter os 30 FPS do jogo). Achados publicados pelo FPS Unlocker (leomars32012-cyber). */
@@ -254,6 +264,9 @@ int main(void) {
   fprintf(g_log, "resultado=%d tentativas=%d\n", r, tries);
   if (r != 0 && !game_leaving(pid)) { int frozen = !kill(pid, SIGSTOP);         /* correcoes do jogo (do desbloqueador) */
     apply_fix_group(pid, CLOSE_FIX, 1, "close_fix (fechar o jogo)");
+#ifdef LPZ_SKIP_INTRO
+    apply_fix_group(pid, INTRO_FIX, 2, "pular a intro (build de teste)");
+#endif
     if (read_weather_fix()) apply_fix_group(pid, WEATHER_FIX, 7, "weather_fix (clima)");
     else fprintf(g_log, "weather_fix: desligada (weather_fix=0 no config)\n");
     apply_fix_group(pid, MB_FIX, 2, "motion blur");
