@@ -25,6 +25,7 @@ struct md_view { int n; struct md_row r[24]; };
 
 /* ---------- pixels (pre-multiplicado, empacotado R | G<<8 | B<<16 | A<<24) ---------- */
 static uint32_t *g_md_buf; static int g_md_w, g_md_h;
+static int g_md_compact;   /* (0025) */
 static inline void md_px(int x, int y, float r, float g, float b, float a) {   /* "over" com cor nao pre-multiplicada */
   if ((unsigned)x >= (unsigned)g_md_w || (unsigned)y >= (unsigned)g_md_h || a <= 0.0f) return;
   if (a > 1.0f) a = 1.0f;
@@ -129,14 +130,16 @@ static void md_segs(int right, int yc, int n, int k, int w) {
 static int md_row_h(const struct md_row *r) {
   switch (r->kind) {
     case MD_HEADER: return 230; case MD_SECTION: return 64; case MD_PRESET: return 200; case MD_DESC: return 48;
-    case MD_HELP: return 64; case MD_FOOTER: return 110; case MD_GAP: return r->bar_n; default: return 100;
+    case MD_HELP: return 64; case MD_FOOTER: return 110; case MD_GAP: return r->bar_n; default: return g_md_compact ? 88 : 100;
   }
 }
 /* desenha a vista inteira; devolve a altura usada da imagem (painel + margens) */
 static int md_render(uint32_t *buf, int w, int h, const struct md_view *v) {
   g_md_buf = buf; g_md_w = w; g_md_h = h;
   memset(buf, 0, (size_t)w * h * 4);
+  g_md_compact = 0;   /* (0025) pagina que nao cabe: linhas de opcao com 88 px */
   int ph = 0; for (int i = 0; i < v->n; i++) ph += md_row_h(&v->r[i]);
+  if (ph + 70 > h - 2 * MD_MARGIN) { g_md_compact = 1; ph = 0; for (int i = 0; i < v->n; i++) ph += md_row_h(&v->r[i]); }
   ph += 70;                                                   /* folga embaixo */
   if (ph > h - 2 * MD_MARGIN) ph = h - 2 * MD_MARGIN;
   float X0 = MD_MARGIN, Y0 = MD_MARGIN, X1 = X0 + MD_PW, Y1 = Y0 + ph;
