@@ -129,8 +129,8 @@ static void md_segs(int right, int yc, int n, int k, int w) {
 /* altura de cada tipo de linha */
 static int md_row_h(const struct md_row *r) {
   switch (r->kind) {
-    case MD_HEADER: return 230; case MD_SECTION: return 64; case MD_PRESET: return 200; case MD_DESC: return 48;
-    case MD_HELP: return 64; case MD_FOOTER: return 110; case MD_GAP: return r->bar_n; default: return g_md_compact ? 88 : 100;
+    case MD_HEADER: return r->on ? 130 : 230;   /* (0026) on = cabecalho baixo (paginas internas) */ case MD_SECTION: return 64; case MD_PRESET: return 200; case MD_DESC: return 48;
+    case MD_HELP: return 64; case MD_FOOTER: return 110; case MD_GAP: return r->bar_n; default: return g_md_compact ? 80 : 100;
   }
 }
 /* desenha a vista inteira; devolve a altura usada da imagem (painel + margens) */
@@ -154,17 +154,17 @@ static int md_render(uint32_t *buf, int w, int h, const struct md_view *v) {
     switch (r->kind) {
     case MD_HEADER: {
       int tx = x + md_text(&F_TITLE_B, x, y + 92, "LPZ", 0, C_ACC, 1) + 18;
-      md_text(&F_TITLE_S, tx, y + 92, "Framegen", 0, C_WHITE, 1);
+      md_text(&F_TITLE_S, tx, y + 92, r->on && r->label ? r->label : "Framegen", 0, C_WHITE, 1);   /* (0026) pagina interna: "LPZ More settings" */
       if (r->value) {
         int vw = md_text_w(&F_VER, r->value) + 48;
         md_rrect(xr - vw, y + 36, xr, y + 92, 28, C_ACC, 0.28f); md_rrect_stroke(xr - vw, y + 36, xr, y + 92, 28, 2, C_ACC, 0.75f);
         md_text(&F_VER, xr - vw / 2, y + 75, r->value, 2, C_WHITE, 1);
       }
-      if (r->label) md_text(&F_DESC, x, y + 150, r->label, 0, C_DIM, 1);
+      if (r->label && !r->on) md_text(&F_DESC, x, y + 150, r->label, 0, C_DIM, 1);
     } break;
     case MD_SECTION: md_text(&F_SMALL, x, yc + 10, r->label, 0, C_FAINT, 1); break;
     case MD_TOGGLE: case MD_VALUE: case MD_ACTION: case MD_LINK: {
-      if (r->sel) { md_rrect(x - 30, yc - 46, xr + 30, yc + 46, 30, C_ACC, 0.22f); md_focus(x - 30, yc - 46, xr + 30, yc + 46, 30); }
+      if (r->sel) { int hh = g_md_compact ? 38 : 46; md_rrect(x - 30, yc - hh, xr + 30, yc + hh, 30, C_ACC, 0.22f); md_focus(x - 30, yc - hh, xr + 30, yc + hh, 30); }
       md_text(&F_LABEL, x, md_base(&F_LABEL, yc), r->label, 0, C_WHITE, 1);
       int vr = xr;
       if (r->kind == MD_TOGGLE) md_toggle(xr, yc, r->on);

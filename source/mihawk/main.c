@@ -382,6 +382,9 @@ static void menu_present(pid_t pid, FILE *f, struct mh_state *s, uint64_t now_ms
   memcpy(g_ovbuf + (size_t)off * MD_OW, g_ovtmp, (size_t)(h + off <= MD_OH_MAX ? h : MD_OH_MAX - off) * MD_OW * 4);
   /* (0020) so as faixas de linhas que mudaram (juntando faixas a menos de 16 linhas uma da outra) */
   #define OV_ROWDIFF(y) memcmp(g_ovbuf + (size_t)(y) * MD_OW, g_ovprev + (size_t)(y) * MD_OW, MD_OW * 4)
+  /* (0026) mudanca maior que um envio (troca de pagina): o painel some enquanto envia e volta inteiro */
+  { size_t chg = 0; for (int y = 0; y < MD_OH_MAX; y++) if (OV_ROWDIFF(y)) chg += MD_OW * 4;
+    if (g_ov_ready && chg > MH_STG_SIZE) { g_ov_ready = 0; ui_push(pid); } }
   for (int y0 = 0; y0 < MD_OH_MAX; y0++) {
     if (!OV_ROWDIFF(y0)) continue;
     int y1 = y0, gap = 0;
