@@ -187,8 +187,8 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
           if (lim > 0 && s->fn_usleep && s->rate_mode) {
             /* (0019) piso: o jogo nao passa para a tela antes de min_ticks (28 ms) depois da liberacao anterior -> nunca
              * corre a 60 (velocidade 2x). O injetor so liga min_ticks enquanto a frame gen esta gerando quadros. */
-            s->fast_n += now - s->rel_tsc < s->min_ticks;
             while (((int32_t)pend > lim || now - s->rel_tsc < s->min_ticks) && waited < 40000) {
+              s->fast_n += (int32_t)pend <= lim;   /* (0020) meio ms segurado so pelo piso */
               ((fn_usleep_t)s->fn_usleep)(500); waited += 500;
               for (int q = 0; q < 16; q++) st[q] = 0;
               ((fn_fstat_t)s->fn_flipstatus)(handle, st); pend = (uint32_t)(st[6] >> 32);
@@ -205,7 +205,7 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
          * atualizacoes na tela e o limitador segura o jogo em 15 fps. Com frame gen ligada, pede 60 Hz de novo quando o limitador
          * segurou 4 quadros seguidos por 8 ms ou mais, e a cada 300 quadros de qualquer jeito */
         s->held_run = held >= 8000 ? s->held_run + 1 : 0;
-        if (s->fn_fliprate && (s->rate_mode != want || (want == 1 && (s->held_run >= 4 || ++s->rate_tick >= 300)))) {
+        if (s->fn_fliprate && (s->rate_mode != want || (want == 1 && !s->rate_hooked && (s->held_run >= 4 || ++s->rate_tick >= 300)))) {   /* (0020) com o gancho da taxa o jogo nao volta a 30 Hz */
           s->rc_rate = ((fn_rate_t)s->fn_fliprate)(handle, want == 1 ? 0 : 1);
           if (s->rate_mode == want && s->held_run >= 4) { s->rate_fix++; s->held_run = 0; }
           s->rate_mode = want; s->rate_set++; s->rate_tick = 0;

@@ -1,6 +1,6 @@
 ac_compute_device_uuid's output is based on invalid pci bus info.
 shader: MESA_SHADER_COMPUTE
-source_blake3: {0xb6f8a5b7, 0x60799671, 0x8227b508, 0x5a56ebd2, 0x88f3dfb3, 0x7ad2bdb5, 0x3dd34e39, 0x47eb6fb8}
+source_blake3: {0x2abe1011, 0x5bfe5177, 0xf0270672, 0x7f3d17b5, 0xfa54a8d7, 0xa0d3b33e, 0x56d44c56, 0xea84a6db}
 workgroup_size: 8, 8, 1
 num_images: 1
 system_values_read: 0x00000000'00000000'00008400'00000000
@@ -153,10 +153,10 @@ impl main {
             32     %128 = fadd %19, %126 (0.500000)
             32     %129 = load_const (0x3f47ae14 = 0.780000)
             32     %130 = load_const (0x42500000 = 52.000000)
-            32     %131 = load_const (0x42900000 = 72.000000)
+            32     %131 = load_const (0x428c0000 = 70.000000)
             32     %132 = load_const (0x41c00000 = 24.000000)
-            32     %133 = load_const (0x41980000 = 19.000000)
-            1      %134 = flt! %128, %131 (72.000000)
+            32     %133 = load_const (0x41b00000 = 22.000000)
+            1      %134 = flt! %128, %131 (70.000000)
                           // succs: b3 b4
             if %134 {
                 block b3:     // preds: b2
@@ -178,19 +178,19 @@ impl main {
                 32     %150 = bcsel %144, %149 (0x3f770a3d), %96 (0x3f208312)
                 32     %151 = load_const (0x3f7ae148 = 0.980000)
                 32     %152 = bcsel %144, %151 (0x3f7ae148), %56 (0x3f800000)
-                32     %153 = load_const (0x41600000 = 14.000000)
-                32     %154 = load_const (0x423c0000 = 47.000000)
-                32     %155 = bcsel %144, %153 (0x41600000), %154 (0x423c0000)
+                32     %153 = load_const (0x41400000 = 12.000000)
+                32     %154 = load_const (0x42280000 = 42.000000)
+                32     %155 = bcsel %144, %153 (0x41400000), %154 (0x42280000)
                 32     %156 = bcsel %144, %129 (0x3f47ae14), %125 (0x3f4ccccd)
-                32     %157 = bcsel %144, %130 (0x42500000), %133 (0x41980000)
+                32     %157 = bcsel %144, %130 (0x42500000), %133 (0x41b00000)
                               // succs: b5
             } else {
                 block b4:     // preds: b2
-                32     %158 = load_const (0x429a0000 = 77.000000)
-                32     %159 = load_const (0x42b4b333 = 90.349998)
-                32     %160 = load_const (0x42bab333 = 93.349998)
-                1      %161 = flt! %127, %159 (90.349998)
-                32     %162 = bcsel %161, %132 (0x41c00000), %160 (0x42bab333)
+                32     %158 = load_const (0x42980000 = 76.000000)
+                32     %159 = load_const (0x42ca999a = 101.300003)
+                32     %160 = load_const (0x42d0999a = 104.300003)
+                1      %161 = flt! %127, %159 (101.300003)
+                32     %162 = bcsel %161, %132 (0x41c00000), %160 (0x42d0999a)
                 32     %163 = bcsel %161, %125 (0x3f4ccccd), %129 (0x3f47ae14)
                 32     %164 = load_const (0x0000000d = 13)
                 32     %165 = bcsel %161, %164 (0xd), %14 (0x0)
@@ -203,9 +203,9 @@ impl main {
             32     %169 = phi b3: %150, b4: %55 (0.580000)
             32     %170 = phi b3: %152, b4: %167 (0.651000)
             32     %171 = phi b3: %145, b4: %162
-            32     %172 = phi b3: %155, b4: %158 (77.000000)
+            32     %172 = phi b3: %155, b4: %158 (76.000000)
             32     %173 = phi b3: %156, b4: %163
-            32     %174 = phi b3: %157, b4: %133 (19.000000)
+            32     %174 = phi b3: %157, b4: %133 (22.000000)
             32     %175 = phi b3: %146, b4: %165
             32     %176 = fsub %127, %171
             32     %177 = fsub %128, %172
@@ -1555,10 +1555,10 @@ impl main {
                 32    %1301 = fmul %168, %58
                 32    %1302 = fmul %169, %58
                 32    %1303 = fmul %170, %58
-                32    %1304 = load_const (0x3d99999a = 0.075000)
-                32    %1305 = load_const (0x3d8a3d71 = 0.067500)
+                32    %1304 = load_const (0x3db43958 = 0.088000)
+                32    %1305 = load_const (0x3d9db22d = 0.077000)
                 1     %1306 = feq! %174, %130 (52.000000)
-                32    %1307 = bcsel %1306, %1305 (0x3d8a3d71), %1304 (0x3d99999a)
+                32    %1307 = bcsel %1306, %1305 (0x3d9db22d), %1304 (0x3db43958)
                 32    %1308 = fmul %174, %1307
                 32    %1309 = fadd %1308, %126 (0.500000)
                 32    %1310 = fsub %1309, %1300
@@ -1676,7 +1676,7 @@ BB2
 	 s1: %125:s[5] = s_cselect_b32 3, %123:s[5], %1384:scc
 	 v1: %128:v[6] = v_add_f32 0.5, %27:v[6]
 	 v1: %129:v[2] = v_add_f32 0.5, %20:v[2]
-	 s1: (precise)%135:vcc_lo = v_cmp_gt_f32 0x42900000, %129:v[2]
+	 s1: (precise)%135:vcc_lo = v_cmp_gt_f32 0x428c0000, %129:v[2]
 	 v1: %1360:v[10],  v1: %1361:v[11],  v1: %1362:v[12] = p_split_vector %1359:v[10-12]
 	 v1: %61:v[16] = v_fma_f32 0x3d408312, %59:s[2], -%1360:v[10]
 	 v1: %65:v[10] = v_fmac_f32 %63:v[13], %61:v[16], %1360:v[10]
@@ -1709,12 +1709,12 @@ BB3
 	 v1: %1392:v[5] = p_parallelcopy 0x3f770a3d
 	 v1: %151:v[5] = v_cndmask_b32 0x3f208312, %1392:v[5], %145:vcc_lo
 	 v1: %153:v[7] = v_cndmask_b32 1.0, 0x3f7ae148, %145:vcc_lo
-	 v1: %1396:v[13] = p_parallelcopy 0x41600000
-	 v1: %156:v[13] = v_cndmask_b32 0x423c0000, %1396:v[13], %145:vcc_lo
+	 v1: %1396:v[13] = p_parallelcopy 0x41400000
+	 v1: %156:v[13] = v_cndmask_b32 0x42280000, %1396:v[13], %145:vcc_lo
 	 v1: %1398:v[14] = p_parallelcopy 0x3f47ae14
 	 v1: %157:v[14] = v_cndmask_b32 0x3f4ccccd, %1398:v[14], %145:vcc_lo
 	 v1: %1400:v[15] = p_parallelcopy 0x42500000
-	 v1: %158:v[15] = v_cndmask_b32 0x41980000, %1400:v[15], %145:vcc_lo
+	 v1: %158:v[15] = v_cndmask_b32 0x41b00000, %1400:v[15], %145:vcc_lo
 	p_logical_end
 	p_branch BB5
 BB4
@@ -1727,9 +1727,9 @@ BB5
 BB6
 /* logical preds: BB2, / linear preds: BB5, / kind: uniform, */
 	p_logical_start
-	 s1: (precise)%162:vcc_lo = v_cmp_gt_f32 0x42b4b333, %128:v[6]
+	 s1: (precise)%162:vcc_lo = v_cmp_gt_f32 0x42ca999a, %128:v[6]
 	 v1: %1402:v[0] = p_parallelcopy 0x41c00000
-	 v1: %163:v[0] = v_cndmask_b32 0x42bab333, %1402:v[0], %162:vcc_lo
+	 v1: %163:v[0] = v_cndmask_b32 0x42d0999a, %1402:v[0], %162:vcc_lo
 	 v1: %1404:v[1] = p_parallelcopy 0x3f4ccccd
 	 v1: %164:v[14] = v_cndmask_b32 0x3f47ae14, %1404:v[1], %162:vcc_lo
 	 v1: %166:v[3] = v_cndmask_b32 0, 13, %162:vcc_lo
@@ -1741,9 +1741,9 @@ BB7
 BB8
 /* logical preds: BB3, BB6, / linear preds: BB6, BB7, / kind: branch, merge, */
 	 v1: %176:v[3] = p_phi %147:v[3], %166:v[3]
-	 v1: %175:v[15] = p_phi %158:v[15], 0x41980000
+	 v1: %175:v[15] = p_phi %158:v[15], 0x41b00000
 	 v1: %174:v[14] = p_phi %157:v[14], %164:v[14]
-	 v1: %173:v[13] = p_phi %156:v[13], 0x429a0000
+	 v1: %173:v[13] = p_phi %156:v[13], 0x42980000
 	 v1: %172:v[0] = p_phi %146:v[0], %163:v[0]
 	 v1: %171:v[7] = p_phi %153:v[7], 0x3f26a7f0
 	 v1: %170:v[5] = p_phi %151:v[5], 0x3f147ae1
@@ -3223,8 +3223,8 @@ BB165
 	 s1: %0:exec_lo = p_parallelcopy %1522:s[1]
 	p_logical_start
 	 s1: (precise)%1307:vcc_lo = v_cmp_eq_f32 0x42500000, %175:v[15]
-	 v1: %1472:v[0] = p_parallelcopy 0x3d8a3d71
-	 v1: %1308:v[0] = v_cndmask_b32 0x3d99999a, %1472:v[0], %1307:vcc_lo
+	 v1: %1472:v[0] = p_parallelcopy 0x3d9db22d
+	 v1: %1308:v[0] = v_cndmask_b32 0x3db43958, %1472:v[0], %1307:vcc_lo
 	 v1: %1310:v[0] = v_fma_f32 %175:v[15], %1308:v[0], 0.5
 	 v1: %1313:v[3] = v_fma_f32 %1300:v[3], -%175:v[15], %1310:v[0] clamp
 	 v1: %1312:v[4] = v_fma_f32 %59:s[2], %169:v[4], -%96:v[10]
@@ -3363,7 +3363,7 @@ BB2:
 	v_fma_f32 v14, |v15|, |v15|, v14                            ; d54b030e 043a1f0f
 	v_max_f32_e64 v15, |v15|, v3                                ; d510010f 0002070f
 	s_mul_hi_u32 s1, s1, 0xcccccccd                             ; 9a81ff01 cccccccd
-	v_cmp_gt_f32_e32 vcc_lo, 0x42900000, v2                     ; 7c0804ff 42900000
+	v_cmp_gt_f32_e32 vcc_lo, 0x428c0000, v2                     ; 7c0804ff 428c0000
 	s_lshr_b32 s1, s1, 3                                        ; 90018301
 	v_sqrt_f32_e32 v14, v14                                     ; 7e1c670e
 	v_min_f32_e32 v15, 0, v15                                   ; 1e1e1e80
@@ -3394,7 +3394,7 @@ BB3:
 	s_mov_b32 s7, 0x3f47ae14                                    ; be8703ff 3f47ae14
 	v_mov_b32_e32 v4, 0x3f74fdf4                                ; 7e0802ff 3f74fdf4
 	v_mov_b32_e32 v5, 0x3f770a3d                                ; 7e0a02ff 3f770a3d
-	v_mov_b32_e32 v13, 0x41600000                               ; 7e1a02ff 41600000
+	v_mov_b32_e32 v13, 0x41400000                               ; 7e1a02ff 41400000
 	v_mov_b32_e32 v14, 0x3f47ae14                               ; 7e1c02ff 3f47ae14
 	v_mov_b32_e32 v15, 0x42500000                               ; 7e1e02ff 42500000
 	v_fmaak_f32 v0, s7, v0, 0xbe3851ec                          ; 5a000007 be3851ec
@@ -3404,23 +3404,23 @@ BB3:
 	v_cndmask_b32_e32 v14, 0x3f4ccccd, v14, vcc_lo              ; 021c1cff 3f4ccccd
 	v_cndmask_b32_e64 v0, v0, 0x41c00000, vcc_lo                ; d5010000 01a9ff00 41c00000
 	v_cndmask_b32_e64 v3, 10, 0, vcc_lo                         ; d5010003 01a9008a
-	v_cndmask_b32_e32 v15, 0x41980000, v15, vcc_lo              ; 021e1eff 41980000
+	v_cndmask_b32_e32 v15, 0x41b00000, v15, vcc_lo              ; 021e1eff 41b00000
 	v_cndmask_b32_e32 v4, 0x3e90624e, v4, vcc_lo                ; 020808ff 3e90624e
 	v_cndmask_b32_e32 v5, 0x3f208312, v5, vcc_lo                ; 020a0aff 3f208312
 	v_cndmask_b32_e64 v7, 1.0, 0x3f7ae148, vcc_lo               ; d5010007 01a9fef2 3f7ae148
-	v_cndmask_b32_e32 v13, 0x423c0000, v13, vcc_lo              ; 021a1aff 423c0000
+	v_cndmask_b32_e32 v13, 0x42280000, v13, vcc_lo              ; 021a1aff 42280000
 BB6:
 	s_andn2_b32 exec_lo, s6, exec_lo                            ; 8a7e7e06
-	v_cmp_gt_f32_e32 vcc_lo, 0x42b4b333, v6                     ; 7c080cff 42b4b333
+	v_cmp_gt_f32_e32 vcc_lo, 0x42ca999a, v6                     ; 7c080cff 42ca999a
 	v_mov_b32_e32 v0, 0x41c00000                                ; 7e0002ff 41c00000
 	v_mov_b32_e32 v1, 0x3f4ccccd                                ; 7e0202ff 3f4ccccd
 	v_mov_b32_e32 v4, 0x3f0a7efa                                ; 7e0802ff 3f0a7efa
 	v_mov_b32_e32 v5, 0x3f147ae1                                ; 7e0a02ff 3f147ae1
 	v_mov_b32_e32 v7, 0x3f26a7f0                                ; 7e0e02ff 3f26a7f0
-	v_mov_b32_e32 v13, 0x429a0000                               ; 7e1a02ff 429a0000
-	v_mov_b32_e32 v15, 0x41980000                               ; 7e1e02ff 41980000
+	v_mov_b32_e32 v13, 0x42980000                               ; 7e1a02ff 42980000
+	v_mov_b32_e32 v15, 0x41b00000                               ; 7e1e02ff 41b00000
 	v_cndmask_b32_e64 v3, 0, 13, vcc_lo                         ; d5010003 01a91a80
-	v_cndmask_b32_e32 v0, 0x42bab333, v0, vcc_lo                ; 020000ff 42bab333
+	v_cndmask_b32_e32 v0, 0x42d0999a, v0, vcc_lo                ; 020000ff 42d0999a
 	v_cndmask_b32_e32 v14, 0x3f47ae14, v1, vcc_lo               ; 021c02ff 3f47ae14
 BB8:
 	s_mov_b32 exec_lo, s6                                       ; befe0306
@@ -4285,11 +4285,11 @@ BB160:
 BB165:
 	s_mov_b32 exec_lo, s1                                       ; befe0301
 	v_cmp_eq_f32_e32 vcc_lo, 0x42500000, v15                    ; 7c041eff 42500000
-	v_mov_b32_e32 v0, 0x3d8a3d71                                ; 7e0002ff 3d8a3d71
+	v_mov_b32_e32 v0, 0x3d9db22d                                ; 7e0002ff 3d9db22d
 	v_fma_f32 v4, s2, v4, -v10                                  ; d54b0004 842a0802
 	v_fma_f32 v5, s2, v5, -v11                                  ; d54b0005 842e0a02
 	v_fma_f32 v7, s2, v7, -v12                                  ; d54b0007 84320e02
-	v_cndmask_b32_e32 v0, 0x3d99999a, v0, vcc_lo                ; 020000ff 3d99999a
+	v_cndmask_b32_e32 v0, 0x3db43958, v0, vcc_lo                ; 020000ff 3db43958
 	v_fma_f32 v0, v15, v0, 0.5                                  ; d54b0000 03c2010f
 	v_fma_f32 v3, v3, -v15, v0 clamp                            ; d54b8003 44021f03
 	v_fmac_f32_e32 v10, v3, v4                                  ; 56140903

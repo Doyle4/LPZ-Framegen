@@ -16,8 +16,8 @@ layout(push_constant) uniform Params {
 const ivec2 ORG = ivec2(48, 48);       // canto do painel (dentro da caixa antiga de 273 x 112)
 const vec2 PANEL = vec2(236.0, 108.0);
 const float RAD = 18.0;
-const float BIG = 52.0, SMALL = 19.0;  // altura das letras
-const float BIG_Y = 14.0, SMALL_Y = 77.0, TX = 24.0;
+const float BIG = 52.0, SMALL = 22.0;  // altura das letras
+const float BIG_Y = 12.0, SMALL_Y = 76.0, TX = 24.0;
 
 const vec3 C_PANEL = vec3(0.047, 0.059, 0.094);
 const vec3 C_WHITE = vec3(0.957, 0.965, 0.980);
@@ -96,7 +96,7 @@ void main() {
 	else ch = i == 0 ? 13 : i == 1 ? 14 : i == 2 ? 15 : i == 3 ? 16 : -1;   // G A M E
 	if (ch >= 0 && l.y > -0.2 && l.y < 1.2) {
 		float d = glyph(ch, vec2(l.x - float(i) * adv, l.y)) * h;
-		c = mix(c, col * hdr, clamp(h * (h == BIG ? 0.0675 : 0.075) - d + 0.5, 0.0, 1.0));
+		c = mix(c, col * hdr, clamp(h * (h == BIG ? 0.077 : 0.088) - d + 0.5, 0.0, 1.0));
 	}
 	imageStore(target, p, vec4(c, 1.0));
 }

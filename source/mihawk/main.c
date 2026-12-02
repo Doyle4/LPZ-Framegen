@@ -144,9 +144,9 @@ static unsigned send_report(FILE *f, const struct mh_state *st) {
   if (!lf) { fprintf(f, "report: sem log\n"); return 0; }
   static char body[200000]; uint32_t fw0 = kernel_get_fw_version();
   size_t n = (size_t)snprintf(body, 2048, "resumo: " LPZ_VERSION " fw %x.%02x ID %s | tela %d Hz | hdr %d | jogo pediu 30 Hz %u (segurados %u) | voltou a 30 Hz %d"
-      " | pausas (repouso) %d | gancho controle %d taxa %d | outro mod mexeu %d | gerados %lu chamadas %lu | jogo cedo demais %u | sessao anterior %s\n\n",
+      " | pausas (repouso) %d | gancho controle %d taxa %d | outro mod mexeu %d | gerados %lu chamadas %lu | piso segurou %u ms | sessao anterior %s\n\n",
       (fw0 >> 24) & 0xff, (fw0 >> 16) & 0xff, g_player_id, g_diag.hz, g_hdr, st->game_rate_calls, st->game_rate_held, st->rate_fix,
-      g_diag.pauses, g_diag.pad_rc, g_diag.rate_rc, g_diag.enforced, st->gen_frames, st->calls, st->fast_n,
+      g_diag.pauses, g_diag.pad_rc, g_diag.rate_rc, g_diag.enforced, st->gen_frames, st->calls, st->fast_n / 2,
       g_diag.prev_end < 0 ? "-" : g_diag.prev_end ? "normal" : "no meio");
   if (n >= 2048) n = 2047;
   n += fread(body + n, 1, sizeof body - n, lf); fclose(lf);
@@ -379,13 +379,18 @@ static void menu_present(pid_t pid, FILE *f, struct mh_state *s, uint64_t now_ms
   int off = (MD_OH_MAX - h) / 2; if (off < 0) off = 0;
   memset(g_ovbuf, 0, sizeof g_ovbuf);
   memcpy(g_ovbuf + (size_t)off * MD_OW, g_ovtmp, (size_t)(h + off <= MD_OH_MAX ? h : MD_OH_MAX - off) * MD_OW * 4);
-  int y0 = -1, y1 = -1;
-  for (int y = 0; y < MD_OH_MAX; y++) if (memcmp(g_ovbuf + (size_t)y * MD_OW, g_ovprev + (size_t)y * MD_OW, MD_OW * 4)) { if (y0 < 0) y0 = y; y1 = y; }
-  if (y0 >= 0) {
+  /* (0020) so as faixas de linhas que mudaram (juntando faixas a menos de 16 linhas uma da outra) */
+  #define OV_ROWDIFF(y) memcmp(g_ovbuf + (size_t)(y) * MD_OW, g_ovprev + (size_t)(y) * MD_OW, MD_OW * 4)
+  for (int y0 = 0; y0 < MD_OH_MAX; y0++) {
+    if (!OV_ROWDIFF(y0)) continue;
+    int y1 = y0, gap = 0;
+    for (int k = y0 + 1; k < MD_OH_MAX && gap < 16; k++) { if (OV_ROWDIFF(k)) { y1 = k; gap = 0; } else gap++; }
     size_t a = (size_t)y0 * MD_OW, n = (size_t)(y1 - y0 + 1) * MD_OW;
     if (upload(pid, lp_img_addr(g_ovimg) + a * 4, g_ovbuf + a, n * 4, f, "menu") == 0) memcpy(g_ovprev + a, g_ovbuf + a, n * 4);
     else g_ov_dirty = 1;
+    y0 = y1;
   }
+  #undef OV_ROWDIFF
   if (!g_ov_ready) { g_ov_ready = 1; ui_push(pid); }
 }
 /* contador de FPS: mede no segundo que passou e le /data/lpz/config.txt (fps_na_tela=0|1) */
@@ -1025,6 +1030,7 @@ int main(void) {
     rate_rc = write_code(pid, MH_RATE_GOT, &rate_mine, 8);
   }
   fprintf(f, "taxa do jogo: sceVideoOutSetFlipRate=%#lx (sistema %#lx) gancho rc=%d\n", rate_orig, s.fn_fliprate, rate_rc); g_diag.rate_rc = rate_rc;
+  if (rate_rc == 0) { uint32_t one = 1; kernel_proc_copyin(pid, &one, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, rate_hooked), 4); }   /* (0020) */
   if (pad_rc != 0) { char ip[32], m[160];   /* (v1.2.1) sem gancho do controle o menu nao abre (visto no 7.00): manda para a pagina */
     if (web_ip(ip, sizeof ip)) snprintf(m, sizeof m, "LPZ Framegen: controller shortcut not available here. Change settings at http://%s:%d", ip, WEB_PORT);
     else snprintf(m, sizeof m, "LPZ Framegen: controller shortcut not available on this console");
@@ -1104,7 +1110,9 @@ int main(void) {
         if (g_gone_pid == pid) break;                 /* (0007) o jogo esta fechando: nao toca mais nele */
         if (g_game_paused) {                          /* (0008) parado/suspenso (repouso): so confere o estado, sem tocar */
           int st = game_state(pid); if (st == 2) { g_gone_pid = pid; break; } if (st == 1) continue; g_game_paused = 0; }
-        uint32_t b = 0; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, pad_buttons), &b, 4);
+        uint32_t pb[3] = {0, 0, 0}; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, pad_buttons), pb, 12);
+        uint32_t b = pb[0]; g_taps = pb[2];   /* (0020) pad_or: o que foi apertado desde a ultima leitura */
+        if (pb[2]) { uint32_t z = 0; kernel_proc_copyin(pid, &z, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, pad_or), 4); }
         struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
         menu_tick(pid, b, (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000, f);
         menu_present(pid, f, &s, (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
@@ -1126,7 +1134,7 @@ int main(void) {
           fprintf(f, "t=%d o jogo pediu 30 Hz (menu/cutscene): segurado em 60 Hz (%u de %u pedidos, ultimo=%d)\n", t, s.game_rate_held, s.game_rate_calls, s.game_rate_last);
           last_held = s.game_rate_held; } }
       { static uint32_t last_fast; if (s.fast_n != last_fast && t % 10 == 0) {   /* (0019) */
-          fprintf(f, "t=%d o jogo entregou cedo demais (ia correr a 60 = velocidade 2x): %u vezes, segurado pelo piso de 28 ms\n", t, s.fast_n);
+          fprintf(f, "t=%d piso de 28 ms: segurou o jogo %u ms no total (ele ia correr a 60 = velocidade 2x)\n", t, s.fast_n / 2);
           last_fast = s.fast_n; } }
       { static int32_t last_fix; if (s.rate_fix != last_fix) { fprintf(f, "t=%d o jogo voltou para 30 Hz: 60 Hz de novo (%d vezes)\n", t, s.rate_fix); last_fix = s.rate_fix; } }
       if (t % 5 == 2) enforce_needs(pid, f, s.calls);   /* outro patch mexeu em resolucao / motion blur? devolve */
@@ -1254,7 +1262,8 @@ int main(void) {
     }
   }
   if (pad_rc == 0) { int r2 = write_code(pid, MH_PAD_GOT, &pad_orig, 8); fprintf(f, "controle devolvido rc=%d\n", r2); }
-  if (rate_rc == 0) { int r3 = write_code(pid, MH_RATE_GOT, &rate_orig, 8); fprintf(f, "taxa do jogo devolvida rc=%d\n", r3); }
+  if (rate_rc == 0) { uint32_t z0 = 0; kernel_proc_copyin(pid, &z0, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, rate_hooked), 4);   /* (0020) */
+    int r3 = write_code(pid, MH_RATE_GOT, &rate_orig, 8); fprintf(f, "taxa do jogo devolvida rc=%d\n", r3); }
   SETI(req_stop, 1);
   for (i = 0; i < 50; i++) { usleep(100000); RD(); if (s.stage == 9 || s.stage == -1 || s.stage == -2 || s.stage == -4) break; }
   fprintf(f, "taxa de troca: 60Hz rc=%#x  volta 30Hz rc=%#x\n", s.rc_rate, s.rc_rate_back);
