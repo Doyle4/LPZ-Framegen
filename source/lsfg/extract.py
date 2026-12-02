@@ -7,8 +7,8 @@ mudasse a numeracao dava "KeyError"). Agora le todos os SPIR-V do DLL e procura 
 tipos das bindings (binds.B) e tamanho do grupo (local size), na mesma ordem relativa, preferindo o bloco fp16. Os ids de saida continuam
 os de sempre (255, 256, 280-302), entao o resto do builder nao muda.
 
-(0017) Versoes do Lossless Scaling sem SPIR-V (so DirectX, issue #43): a pagina converte os DXBC com o vkd3d-shader
-(lpz_dxbc.js) e chama find_mods() com os convertidos. Saem fp32 (o DXBC so tem dica de precisao minima), nao fp16."""
+(0030) DLL sem SPIR-V (so DirectX) e de Lossless Scaling anterior a 3.2.2: a pagina pede para atualizar na Steam.
+"""
 import struct, sys, os
 DLL = sys.argv[1] if len(sys.argv) > 1 else None
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'spv')
@@ -81,7 +81,7 @@ def info(w):
     return tuple(k for _, k in b), ls, 9 in caps
 
 def dxbc_list(d):
-    """(0017) os shaders DirectX (DXBC) do DLL, na ordem dos recursos, para converter em SPIR-V quando nao ha SPIR-V"""
+    """os shaders DirectX (DXBC) do DLL, na ordem dos recursos (diagnostico)"""
     return [b for _, b in resources(d) if b[:4] == b'DXBC']
 
 def find(d, B):
@@ -94,7 +94,7 @@ def find(d, B):
     return find_mods(mods, B)
 
 def find_mods(mods, B):
-    """(0017) a mesma busca sobre uma lista de modulos SPIR-V (os do DLL ou os convertidos do DXBC)"""
+    """a busca da 0016 sobre uma lista de modulos SPIR-V"""
     sig = [info(list(struct.unpack('<%dI' % (len(b) // 4), b[:len(b) // 4 * 4]))) for b in mods]
     want = {i: (tuple(B[i]), LOCAL.get(i, (8, 8, 1))) for i in IDS}
     def ok(j, i): return 0 <= j < len(sig) and sig[j][:2] == want[i]
