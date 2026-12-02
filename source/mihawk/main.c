@@ -509,6 +509,25 @@ static void pipe_publish(pid_t pid, struct mh_state *s) {
 /* modo Lossless (LSFG): codigo, constantes, tabelas (k, h, passe), listas (k, h) + so jogo, fonte, imagem preta */
 static int ext_scan(pid_t pid, FILE *f);
 static uint32_t g_ext_cnt[2];
+static int g_vg_started, g_vg_early;   /* (0034) a frame gen ja ligou nesta sessao; segurada sem a intro */
+/* (0034) o jogo comecou de verdade? Le 16 pedacos de 256 bytes da profundidade escolhida, direto da memoria (CPU, sem
+ * GPU), e conta palavras com conteudo e as que mudaram desde a leitura anterior. Na tela de carregamento a profundidade
+ * fica vazia/parada; com a cena 3D ela enche e muda a cada quadro. Devolve quantos pedacos deu para ler. */
+static int dp_probe(pid_t pid, int k, uint64_t a, uint32_t w, uint32_t h, uint32_t *nz, uint32_t *chg) {
+  static uint32_t prv[2][16][64]; static uint64_t prv_a[2];
+  uint32_t (*prev)[64] = prv[k];
+  uint32_t cur[64]; int ok = 0; uint64_t sz = (uint64_t)w * h * 4;
+  *nz = *chg = 0;
+  if (!a || sz < 0x100000) return 0;
+  if (prv_a[k] != a) { memset(prv[k], 0, sizeof prv[k]); prv_a[k] = a; }
+  for (int i = 0; i < 16; i++) {
+    uint64_t off = (sz / 18 * (uint64_t)(i + 1)) & ~255ULL;
+    if (kernel_proc_copyout(pid, a + off, cur, sizeof cur)) continue;
+    ok++;
+    for (int j = 0; j < 64; j++) { if (cur[j]) (*nz)++; if (cur[j] != prev[i][j]) (*chg)++; prev[i][j] = cur[j]; }
+  }
+  return ok;
+}
 static int ext_ready(void) { return g_ext_addr[0] && g_ext_addr[1] && g_ext_cnt[0] >= 30 && g_ext_cnt[1] >= 60; }
 static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   g_va = s->va; g_lp = LP_PIPES[s->pipe_kind - 1];
@@ -517,6 +536,11 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   if (g_lp->need_ext && !ext_ready()) {                 /* tela de carregamento: as texturas ainda sao provisorias */
     g_vg_hold = 1; fprintf(f, "vetores do jogo: esperando o jogo carregar (vetores %u, profundidade %u referencias)\n", g_ext_cnt[0], g_ext_cnt[1]);
     notify("LPZ Framegen: waiting for the game to load");
+  } else if (g_lp->need_ext && !g_vg_started) {
+    /* (0034) texturas ja prontas na primeira montagem: o jogo pulou a intro (VI-Patch "Skip intro logos") e ainda esta
+     * carregando. Ligar a geracao ja no 1o quadro travava a GPU no 2o quadro gerado; segura uns segundos como no caminho
+     * normal (o mesmo que roda depois da intro) e so libera com as texturas estaveis numa nova busca. */
+    g_vg_hold = 1; g_vg_early = 1; fprintf(f, "vetores do jogo: prontos ja na montagem (intro pulada?): frame gen espera o jogo assentar\n");
   }
   if (g_lp->need_ext && (!g_ext_addr[0] || !g_ext_addr[1] || g_ext_w[0] > ((g_lp == &LH50 || g_lp == &LG50 || g_lp == &MG) ? 2304u : 2580u) || g_ext_h[0] > ((g_lp == &LH50 || g_lp == &LG50 || g_lp == &MG) ? 1312u : 1452u))) {   /* 1312: a textura provisoria da tela de carregamento em 60% (2304x1312, issue #11) */
     fprintf(f, "vetores do jogo: texturas fora do previsto (%ux%u)\n", g_ext_w[0], g_ext_h[0]);
@@ -1115,7 +1139,7 @@ int main(void) {
     }
   } else if (ok && MODE == 2) {
 #ifdef AUTO
-    { char hm[160], ip[32]; g_web_pid = pid; web_open();
+    if (!g_vg_early) { char hm[160], ip[32]; g_web_pid = pid; web_open();
       if (web_ip(ip, sizeof ip)) snprintf(hm, sizeof hm, "LPZ Framegen: 60 FPS on. Menu: hold %s%s, or open http://%s:%d", COMBOS[g_set.c_menu].name, (COMBOS[g_set.c_menu].mask & BT_L1) ? " (or L3+R3+Right)" : "", ip, WEB_PORT);
       else snprintf(hm, sizeof hm, "LPZ Framegen: 60 FPS on. Hold %s to open the menu", COMBOS[g_set.c_menu].name);
       notify(hm); }
@@ -1211,11 +1235,28 @@ int main(void) {
       if (!access("/data/lpz/capturar", F_OK)) { remove("/data/lpz/capturar"); capture(pid, f, &s); RD(); }
       if (!access("/data/lpz/gravar", F_OK)) { remove("/data/lpz/gravar"); record(pid, f, &s); RD(); }
       if (t == 20 || (t > 0 && t % 120 == 0)) space_report(f, &s);
-      if (g_vg_hold && s.stage == 5 && t % 5 == 0 && s.pipe_kind >= 1 && s.pipe_kind <= LP_NPIPES && LP_PIPES[s.pipe_kind - 1]->need_ext) {
+      if (g_vg_hold && s.stage == 5 && (g_vg_early || t % 5 == 0) && s.pipe_kind >= 1 && s.pipe_kind <= LP_NPIPES && LP_PIPES[s.pipe_kind - 1]->need_ext) {
         uint64_t a0 = g_ext_addr[0], a1 = g_ext_addr[1], a2 = g_ext_addr[2];
-        if (ext_scan(pid, f) && ext_ready() && g_ext_w[0] <= 2580 && g_ext_h[0] <= 1452) {
-          int r = (g_ext_addr[0] != a0 || g_ext_addr[1] != a1 || g_ext_addr[2] != a2) ? lsfg_rebuild(pid, f, &s) : 1;
-          if (r) { g_vg_hold = 0; apply_live(pid); t_vg_on = t; fprintf(f, "t=%d vetores do jogo prontos: frame gen ligada\n", t);
+        int r = 0;
+        if (g_vg_early) {   /* (0034) sem a intro: as texturas ja sao as finais; espera a cena 3D aparecer na profundidade */
+          static int live, full, logt = -100, last_ok = -1;
+          uint32_t nz, chg, nz2 = 0, chg2 = 0;
+          int ok = dp_probe(pid, 0, g_ext_addr[1], g_ext_w[1], g_ext_h[1], &nz, &chg), tot = ok * 64;
+          int ok2 = g_ext_addr[6] ? dp_probe(pid, 1, g_ext_addr[6], g_ext_w[6], g_ext_h[6], &nz2, &chg2) : 0;   /* a outra candidata */
+          (void)ok2;
+          if (nz2 > nz) { nz = nz2; chg = chg2; }
+          int has = ok && nz * 5 >= (uint32_t)tot;              /* >= 20% das amostras com conteudo (o mesmo corte do contador da GPU) */
+          full = has ? full + 1 : 0;
+          live = has && chg * 50 >= (uint32_t)tot ? live + 1 : 0; /* e >= 2% mudando de um segundo para o outro */
+          if (t - logt >= 5 || ok != last_ok) { logt = t; last_ok = ok; fprintf(f, "t=%d jogo comecou? profundidade %u de %d com conteudo, %u mudaram (leitura %d de 16)\n", t, nz, tot, chg, ok); }
+          r = live >= 2 || full >= 10 || (!ok && t >= 10);       /* cena viva 2 s; ou cheia e parada 10 s (pausa); ou sem leitura: 10 s */
+          if (r) fprintf(f, "t=%d jogo comecou (%s)\n", t, live >= 2 ? "cena 3D na profundidade" : full >= 10 ? "profundidade cheia" : "sem leitura da profundidade: por tempo");
+        } else if (ext_scan(pid, f) && ext_ready() && g_ext_w[0] <= 2580 && g_ext_h[0] <= 1452) {
+          int ch = g_ext_addr[0] != a0 || g_ext_addr[1] != a1 || g_ext_addr[2] != a2;
+          r = ch ? lsfg_rebuild(pid, f, &s) : 1;
+        }
+        {
+          if (r) { g_vg_hold = 0; g_vg_early = 0; g_vg_started = 1; apply_live(pid); t_vg_on = t; fprintf(f, "t=%d vetores do jogo prontos: frame gen ligada\n", t);
                    { char hm[160], ip[32]; g_web_pid = pid; web_open();
       if (web_ip(ip, sizeof ip)) snprintf(hm, sizeof hm, "LPZ Framegen: 60 FPS on. Menu: hold %s%s, or open http://%s:%d", COMBOS[g_set.c_menu].name, (COMBOS[g_set.c_menu].mask & BT_L1) ? " (or L3+R3+Right)" : "", ip, WEB_PORT);
       else snprintf(hm, sizeof hm, "LPZ Framegen: 60 FPS on. Hold %s to open the menu", COMBOS[g_set.c_menu].name);
