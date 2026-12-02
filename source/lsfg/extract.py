@@ -5,7 +5,10 @@ Nada do Lossless Scaling vai para o repositorio: os .spv ficam so no PC do jogad
 (0016) Nao depende mais do numero do recurso no DLL (antes: id + 49, fixo, e qualquer atualizacao do Lossless Scaling que
 mudasse a numeracao dava "KeyError"). Agora le todos os SPIR-V do DLL e procura so os 25 que o PS5 usa pelo conteudo:
 tipos das bindings (binds.B) e tamanho do grupo (local size), na mesma ordem relativa, preferindo o bloco fp16. Os ids de saida continuam
-os de sempre (255, 256, 280-302), entao o resto do builder nao muda."""
+os de sempre (255, 256, 280-302), entao o resto do builder nao muda.
+
+(0017) Versoes do Lossless Scaling sem SPIR-V (so DirectX, issue #43): a pagina converte os DXBC com o vkd3d-shader
+(lpz_dxbc.js) e chama find_mods() com os convertidos. Saem fp32 (o DXBC so tem dica de precisao minima), nao fp16."""
 import struct, sys, os
 DLL = sys.argv[1] if len(sys.argv) > 1 else None
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'spv')
@@ -77,6 +80,10 @@ def info(w):
     b.sort()
     return tuple(k for _, k in b), ls, 9 in caps
 
+def dxbc_list(d):
+    """(0017) os shaders DirectX (DXBC) do DLL, na ordem dos recursos, para converter em SPIR-V quando nao ha SPIR-V"""
+    return [b for _, b in resources(d) if b[:4] == b'DXBC']
+
 def find(d, B):
     """acha os 25 shaders pelo conteudo. Devolve {id: bytes} ou levanta erro explicando o que o DLL tem"""
     mods = [b for _, b in resources(d) if len(b) >= 20 and struct.unpack_from('<I', b)[0] == SPV_MAGIC]
@@ -84,6 +91,10 @@ def find(d, B):
         n = d.count(b'DXBC')
         if n: raise RuntimeError('NO_SPIRV: this Lossless.dll only has DirectX shaders (%d DXBC, 0 SPIR-V)' % n)
         raise RuntimeError('NO_SHADERS: no shaders found in this file')
+    return find_mods(mods, B)
+
+def find_mods(mods, B):
+    """(0017) a mesma busca sobre uma lista de modulos SPIR-V (os do DLL ou os convertidos do DXBC)"""
     sig = [info(list(struct.unpack('<%dI' % (len(b) // 4), b[:len(b) // 4 * 4]))) for b in mods]
     want = {i: (tuple(B[i]), LOCAL.get(i, (8, 8, 1))) for i in IDS}
     def ok(j, i): return 0 <= j < len(sig) and sig[j][:2] == want[i]
@@ -117,12 +128,8 @@ def renumber(w):
     for i, s in enumerate(slots): w[s[2]] = i
     return w
 
-if __name__ == '__main__':
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import binds
-    d = open(DLL, 'rb').read()
-    got, how = find(d, binds.B)
-    print('found:', how)
+def write(got):
+    """grava spv/<id>.spv (bindings renumeradas) para cada shader achado"""
     os.makedirs(OUT, exist_ok=True)
     for i in sorted(got):
         b = got[i]
@@ -134,3 +141,10 @@ if __name__ == '__main__':
             if op == 15: ep = struct.pack('<%dI' % (ln - 3), *w[o + 3:o + ln]).split(b'\0')[0].decode(); break
             o += ln
         print(i, len(b), ep)
+
+if __name__ == '__main__':
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import binds
+    got, how = find(open(DLL, 'rb').read(), binds.B)
+    print('found:', how)
+    write(got)
