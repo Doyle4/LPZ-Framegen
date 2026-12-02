@@ -175,10 +175,16 @@ int main(void) {
   update_check_start();
 #endif
   logf2("passo 7: entrando no ciclo do jogo");
+  remove("/data/lpz/boot3_quieto");   /* (0035) a 1a espera avisa ("ready"); as seguintes nao */
   for (int ciclo = 1; ; ciclo++) {
     char line[160];
     /* 1. sem jogo: dispara o boot3 (ele espera o jogo para sempre) */
     while (find_game() > 0) idle(2);              /* (se ligou com o jogo aberto, espera ele fechar) */
+    if (ciclo > 1) {   /* (0035) o jogo acabou de fechar: o sistema ainda esta desmontando ele. Nada de payload novo nem
+                        * notificacao nesse meio: so depois de 10 s seguidos sem o jogo o boot3 volta a esperar, calado */
+      for (int quiet = 0; quiet < 10; ) { quiet = find_game() > 0 ? 0 : quiet + 1; idle(1); }
+      FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q);
+    }
     int r = launch(elf_boot3, elf_boot3_end);
     snprintf(line, sizeof line, "ciclo %d: boot3 disparado rc=%d", ciclo, r); logf2(line);
     if (r) { idle(10); continue; }
@@ -188,7 +194,8 @@ int main(void) {
      * dispara de novo, logo depois de ele sair (601 s), ate o jogo abrir */
     { time_t t0 = time(NULL);
       for (;;) { pid = find_game(); if (pid > 0) break; idle(1);
-        if (time(NULL) - t0 >= 601) { r = launch(elf_boot3, elf_boot3_end); t0 = time(NULL);
+        if (time(NULL) - t0 >= 601) { FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q);   /* (0035) sem notificacao */
+          r = launch(elf_boot3, elf_boot3_end); t0 = time(NULL);
           snprintf(line, sizeof line, "ciclo %d: 10 min sem o jogo, boot3 disparado de novo rc=%d", ciclo, r); logf2(line); } } }
     int ok = 0;
     /* rede de seguranca: o boot3 congela o jogo (SIGSTOP) para aplicar as correcoes; se ele cair no meio, o jogo

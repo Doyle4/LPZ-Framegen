@@ -242,7 +242,9 @@ int main(void) {
   fprintf(g_log, "lpz framegen boot3: esperando o jogo abrir\n");
   if (find_game() > 0) { fprintf(g_log, "o jogo ja esta aberto: feche e rode de novo\n"); fclose(g_log); notify("LPZ Framegen: close the game and run again"); return 1; }
 #ifndef WAIT_FOREVER
-  notify("LPZ Framegen: ready. Start the game");
+  /* (0035) disparado de novo pelo launcher depois de o jogo fechar (ou dos 10 min): espera calado */
+  if (access("/data/lpz/boot3_quieto", F_OK)) notify("LPZ Framegen: ready. Start the game");
+  else { remove("/data/lpz/boot3_quieto"); fprintf(g_log, "(de novo, sem notificacao)\n"); }
 #endif
   long start = ms_now(); pid_t pid = -1;
 #ifdef WAIT_FOREVER
