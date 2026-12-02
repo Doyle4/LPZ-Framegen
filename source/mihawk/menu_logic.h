@@ -200,7 +200,7 @@ static void ui_build(void) {
   g_ov_dirty = 1;
   char v[64]; const char *h1 = "", *h2 = "";
   ui_line(0, 5, g_page ? "  LPZ FRAMEGEN  >  More settings" : "  LPZ FRAMEGEN");
-  ui_line(1, 3, "  60 FPS pauses while this menu is open");
+  ui_line(1, 3, "  60 FPS keeps running behind this menu");
   if (!g_page) {
     const struct preset *pr = &PRESETS[g_set.preset];
     ui_item(3, g_sel == IT_FG, "Frame generation", g_set.fg ? "On" : "Off");
@@ -275,7 +275,7 @@ static void menu_view(struct md_view *v) {
     const struct preset *pr = &PRESETS[g_set.preset];
     int nvis = 0, kvis = -1;   /* pontos: os presets que aparecem (sem Custom; os do Lossless so com ele) */
     for (int i = 0; i < NPRESET; i++) { if (i == g_set.preset) kvis = nvis; nvis++; }   /* (0026) Custom entra nos pontos */
-    ROW(MD_HEADER, 0, 0, 0, 0, 0, 0, "60 FPS pauses while this menu is open", LPZ_VERSION);
+    ROW(MD_HEADER, 0, 0, 0, 0, 0, 0, "60 FPS keeps running behind this menu", LPZ_VERSION);
     ROW(MD_TOGGLE, g_sel == IT_FG, (uint8_t)g_set.fg, 0, 0, 0, 0, "Frame generation", 0);
     ROW(MD_VALUE, g_sel == IT_GEN, 0, 0, 0, (uint8_t)!lossless_ready(), 0, "Generator", gen_name());   /* cinza: Lossless indisponivel */
     if (g_hdr_now) {   /* HDR: so o Performance existe (as outras correcoes e o blur precisam dos vetores do jogo) */
