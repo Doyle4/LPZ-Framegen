@@ -340,7 +340,7 @@ static int upload(pid_t pid, uint64_t va, const void *src, uint64_t len, FILE *f
     kernel_proc_copyin(pid, req, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, copy_off), 16);
     kernel_proc_copyin(pid, &seq, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, copy_seq), 4);
     int w = 0; uint32_t d = 0;
-    for (; w < 200; w++) { usleep(10000); kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, copy_done), &d, 4); if (d == seq) break; }
+    for (; w < 1000; w++) { usleep(2000); kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, copy_done), &d, 4); if (d == seq) break; }   /* (0027) 2 ms */
     if (d != seq) rc = -2;
     done += n;
   }
@@ -384,7 +384,7 @@ static void menu_present(pid_t pid, FILE *f, struct mh_state *s, uint64_t now_ms
   #define OV_ROWDIFF(y) memcmp(g_ovbuf + (size_t)(y) * MD_OW, g_ovprev + (size_t)(y) * MD_OW, MD_OW * 4)
   /* (0026) mudanca maior que um envio (troca de pagina): o painel some enquanto envia e volta inteiro */
   { size_t chg = 0; for (int y = 0; y < MD_OH_MAX; y++) if (OV_ROWDIFF(y)) chg += MD_OW * 4;
-    if (g_ov_ready && chg > MH_STG_SIZE) { g_ov_ready = 0; ui_push(pid); } }
+    if (g_ov_ready && chg > 3 * MH_STG_SIZE) { g_ov_ready = 0; ui_push(pid); } }   /* (0027) so a troca de pagina (~7 MB) */
   for (int y0 = 0; y0 < MD_OH_MAX; y0++) {
     if (!OV_ROWDIFF(y0)) continue;
     int y1 = y0, gap = 0;
@@ -731,6 +731,7 @@ static int ext_scan(pid_t pid, FILE *f) {
     if (alt < 0 || c[j].n > c[alt].n) alt = j;
   g_ext_cnt[0] = best[0] >= 0 ? c[best[0]].n : 0; g_ext_cnt[1] = best[1] >= 0 ? c[best[1]].n : 0;
   /* candidatas a cena sem HUD: texturas de cor 4K (fora os buffers de tela), as 4 mais referenciadas */
+  uint64_t hud_prev = g_ext_addr[2];   /* (0027) a camada do HUD ja escolhida fica, se ainda estiver entre as candidatas */
   for (int e = 2; e < 6; e++) g_ext_addr[e] = 0;
   for (int e = 2; e < 6; e++) {
     int bj = -1;
@@ -739,6 +740,7 @@ static int ext_scan(pid_t pid, FILE *f) {
       if (c[j].base == g_game[0] || c[j].base == g_game[1] || c[j].base == g_gen) continue;
       int used = 0; for (int q = 2; q < e; q++) if (g_ext_addr[q] == c[j].base) used = 1;
       if (!used && (bj < 0 || c[j].n > c[bj].n)) bj = j;
+      if (e == 2 && hud_prev && c[j].base == hud_prev && c[j].fmt == 56) { bj = j; break; }   /* (0027) no mapa a mais usada e a do mapa */
     }
     if (bj < 0) break;
     g_ext_addr[e] = c[bj].base; g_ext_w[e] = c[bj].w; g_ext_h[e] = c[bj].h; g_ext_sw[e] = c[bj].sw; g_ext_fmt[e] = c[bj].fmt; g_ext_n[e] = c[bj].n;
@@ -1190,7 +1192,9 @@ int main(void) {
       RD(); ov_update(pid, &s);
       if (s.stage == 5 && want_kind() != s.pipe_kind && !g_menu_open) {   /* so depois de fechar o menu: nada de modos no caminho */
         guard_set(want_kind());   /* troca de modo pelo menu: desmonta e monta o outro */
+        { char nm[96]; snprintf(nm, sizeof nm, "LPZ Framegen: switching to %s, one moment...", MODO_NAME[g_set.modo]); notify(nm); }   /* (0027) */
         uint32_t old_kind = s.pipe_kind; int r = pipe_switch(pid, f, &s, want_kind());
+        { char nm[96]; snprintf(nm, sizeof nm, r ? "LPZ Framegen: %s ready" : "LPZ Framegen: %s failed, going back", MODO_NAME[g_set.modo]); notify(nm); }
         snprintf(g_msg, sizeof g_msg, r ? "  Ready: %s" : "  Switch failed: reverting", MODO_NAME[g_set.modo]);
         if (!r) { static const int K2M[] = {0, 1, 1, 1, 2, 4, 3, 5, 6, 7}; g_set.modo = old_kind <= 9 ? K2M[old_kind] : 1; if (old_kind >= 1 && old_kind <= 3) g_set.fluxo = (int)old_kind - 1; pipe_switch(pid, f, &s, old_kind); }
         ui_push(pid);
