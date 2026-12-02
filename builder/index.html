@@ -126,15 +126,18 @@ try:
 except BaseException as e:
     _err = type(e).__name__ + ': ' + str(e)
 import importlib, binds; importlib.reload(binds)
-_ids = sorted(int(f[:-4]) for f in os.listdir('/lpz/lsfg/spv')) if os.path.isdir('/lpz/lsfg/spv') else []
+_ids = sorted(int(f[:-4]) for f in os.listdir('/lpz/lsfg/spv')) if os.path.isdir('/lpz/lsfg/spv') and not _err else []
 [_err, [[i, ','.join(map(str, binds.B[i]))] for i in _ids if i in binds.B]]
 `).toJs();
     if (ids[0] || !ids[1].length) {
-      // (0014, issue #43) versoes novas do Lossless Scaling so trazem shaders DirectX (DXBC): o erro parecia "arquivo errado"
+      // (0016) o extract acha os shaders pelo conteudo (nao pelo numero no DLL); aqui so traduz o que faltou
+      const e = String(ids[0] || "");
+      // (0014, issue #43) versoes novas do Lossless Scaling so trazem shaders DirectX (DXBC)
       const nSpv = countMagic(dll, [0x03, 0x02, 0x23, 0x07]), nDxbc = countMagic(dll, [0x44, 0x58, 0x42, 0x43]);
-      if (!nSpv && nDxbc) throw new Error("This Lossless.dll is from a Lossless Scaling version that only ships DirectX shaders (" + nDxbc +
+      if (e.includes("NO_SPIRV") || (!nSpv && nDxbc)) throw new Error("This Lossless.dll is from a Lossless Scaling version that only ships DirectX shaders (" + nDxbc +
         " found, no Vulkan/SPIR-V ones), so the PS5 pack can't be built from it yet. Use the Lossless.dll from an older Lossless Scaling version that still includes the Vulkan shaders");
-      throw new Error("This does not look like the Lossless Scaling Lossless.dll (" + (ids[0] || "no shaders found") + ")");
+      if (e.includes("MISSING") || e.includes("CHANGED")) throw new Error("This Lossless Scaling version changed the frame generation shaders, so the builder can't use it yet (" + e.replace(/^\w+Error: /, "") + ")");
+      throw new Error("This does not look like the Lossless Scaling Lossless.dll (" + (e || "no shaders found") + ")");
     }
     log("Found " + ids[1].length + " shaders in the DLL.");
     // 2) compila cada um para a GPU do PS5
