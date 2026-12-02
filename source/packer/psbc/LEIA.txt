@@ -1,0 +1,13 @@
+LPZ 0018 - fp16 para os shaders do Lossless convertidos de DirectX (issue #43)
+
+O psbc do builder (builder/lpz_psbc.js) e o Mesa embutido (~/lpzb/psbc_wasm) com psbc_lpz_fp16.patch:
+  1. mediump_16bit_alu: as contas marcadas RelaxedPrecision (o min16float do DXBC, que o vkd3d_min16.patch passa
+     adiante) sao feitas em fp16, como no shader Vulkan original.
+  2. lpz_dot_to_fma.h: os dp4 contra constantes (mul vetor x matriz do fxc) viram ffma por colunas, que usam as
+     instrucoes empacotadas 2 x fp16.
+Os shaders SPIR-V originais nao tem RelaxedPrecision nem esse padrao e compilam byte a byte iguais (conferido nos 25).
+
+Para gerar o lpz_psbc.js (WSL):
+  cd ~/lpzb && cp -a psbc_wasm psbc_wasm_lpz && cd psbc_wasm_lpz
+  cp <repo>/source/packer/psbc/lpz_dot_to_fma.h src/amd/vulkan/ && patch -p1 < <repo>/source/packer/psbc/psbc_lpz_fp16.patch
+  e o mesmo emcc do fg_base/packer/build_wasm.sh (make CONFIG=config.wasm.mak libpsbc.a + link).

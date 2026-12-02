@@ -180,7 +180,7 @@ _ids = sorted(int(f[:-4]) for f in os.listdir('/lpz/lsfg/spv')) if os.path.isdir
       if (e.includes("MISSING") || e.includes("CHANGED")) throw new Error("This Lossless Scaling version changed the frame generation shaders" + (fromDx ? " (checked its DirectX shaders too)" : "") + ", so the builder can't use it yet (" + e.replace(/^\w+Error: /, "") + ")");
       throw new Error("This does not look like the Lossless Scaling Lossless.dll (" + (e || "no shaders found") + ")");
     }
-    log("Found " + ids[1].length + " shaders in the DLL" + (fromDx ? " (converted from its DirectX shaders: fp32, so a bit heavier on the PS5 than the native fp16 ones)" : "") + ".");
+    log("Found " + ids[1].length + " shaders in the DLL" + (fromDx ? " (converted from its DirectX shaders)" : "") + ".");
     // 2) compila cada um para a GPU do PS5
     let k = 0;
     for (const [id, types] of ids[1]) {

@@ -4,7 +4,13 @@
 #   ./build_vkd3d.sh wasm    -> builder/lpz_dxbc.js
 set -e
 MODE=${1:-native}
-V=~/lpzb/vkd3d-2.2;   # release oficial (dl.winehq.org/vkd3d/source/vkd3d-2.2.tar.xz): ja traz os .h gerados do IDL
+# release oficial (dl.winehq.org/vkd3d/source/vkd3d-2.2.tar.xz, ja traz os .h gerados do IDL) + vkd3d_min16.patch
+# (0018: min16float do DXBC vira RelaxedPrecision no SPIR-V, para o psbc fazer a conta em fp16)
+V=~/lpzb/vkd3d-2.2-lpz
+if [ ! -d $V ]; then
+  [ -d ~/lpzb/vkd3d-2.2 ] || (cd ~/lpzb && curl -sO https://dl.winehq.org/vkd3d/source/vkd3d-2.2.tar.xz && tar xf vkd3d-2.2.tar.xz)
+  cp -r ~/lpzb/vkd3d-2.2 $V && (cd $V && patch -p1 < "$(cd "$(dirname "$0")" && pwd)/vkd3d_min16.patch")
+fi
  H=~/lpzb/SPIRV-Headers/include; P=$(cd "$(dirname "$0")" && pwd)
 O=~/lpzb/vkd3d_$MODE; mkdir -p $O/gen
 cd $V
