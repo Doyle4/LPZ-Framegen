@@ -23,6 +23,7 @@
 #include "blob_off.h"
 #include "font_bin.h"
 #include "overlay_k.h"   /* (0019) contador de FPS novo */
+#include "guard_k.h"     /* (0021) Guard com o HUD que muda a 60 FPS */
 #ifndef MODE
 #define MODE 1
 #endif
@@ -533,6 +534,22 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
     } else g_ovk = -1;
   }
   fprintf(f, "contador de FPS: %s\n", g_ovk >= 0 ? "novo" : "o do pacote (sem espaco para o novo)");
+  /* (0021) Guard novo: logo depois do contador, no mesmo espaco livre; so se o passe e o kernel batem com o Guard v1.2.1 */
+  static uint32_t gdk[sizeof GDK_CODE / 4];
+  g_gdk = -1;
+  for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_guard(&g_lp->passes[i])) { g_gdk = g_lp->passes[i].k; break; }
+  if (g_gdk >= 0 && (g_lp->kernels[g_gdk].npush != 2 || g_lp->kernels[g_gdk].scratch || ((g_lp->kernels[g_gdk].rsrc2 >> 1) & 31) != ((GDK_R2 >> 1) & 31))) g_gdk = -1;
+  if (g_gdk >= 0 && g_ovk >= 0) {
+    uint64_t a = (g_ovk_off + sizeof OVK_CODE + 255) & ~255ULL, lim = g_lp->off_images;
+    if (s->pipe_kind == 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;
+    if (g_ovk_off < g_lp->off_tables) lim = g_lp->off_tables;                       /* o contador foi para a sobra do codigo */
+    if (a + sizeof GDK_CODE <= lim) {
+      memcpy(gdk, GDK_CODE, sizeof gdk);
+      for (unsigned j = 0; j < sizeof GDK_HI / 2; j++) gdk[GDK_HI[j]] = (gdk[GDK_HI[j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu);
+      g_gdk_off = a;
+    } else g_gdk = -1;
+  } else g_gdk = -1;
+  fprintf(f, "Guard: %s\n", g_gdk >= 0 ? "novo (HUD que muda a 60 FPS)" : "o do pacote");
   uint64_t tbl_bytes = 2ULL * LP_NVAR * g_lp->npasses * (uint64_t)g_lp->table_sz;
   uint8_t *code = malloc(g_lp->code_len), *tables = calloc(1, tbl_bytes), *streams = calloc(1, 8 * MH_STREAM_SLOT);
   if (!code || !tables || !streams) { free(code); free(tables); free(streams); return 0; }
@@ -559,6 +576,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   int ok = !big &&
            upload(pid, g_va, code, g_lp->code_len, f, "codigo") == 0 &&
            (g_ovk < 0 || upload(pid, g_va + g_ovk_off, ovk, sizeof ovk, f, "contador") == 0) &&
+           (g_gdk < 0 || upload(pid, g_va + g_gdk_off, gdk, sizeof gdk, f, "guard") == 0) &&
            upload(pid, g_va + g_lp->off_tables, tables, tbl_bytes, f, "tabelas") == 0 &&
            upload(pid, g_va + g_lp->off_mark, zero, 0x1000, f, "marcas") == 0 &&
            upload(pid, g_va + g_lp->off_const, g_lp->consts, g_lp->consts_len, f, "constantes") == 0 &&

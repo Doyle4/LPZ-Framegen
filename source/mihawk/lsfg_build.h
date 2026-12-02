@@ -58,6 +58,9 @@ static const struct lp_pipe *const LP_PIPES[] = {&LP50, &LP65, &LP75, &LQ50, &LP
 static const struct lp_pipe *g_lp = &MG;
 /* (0019) contador de FPS: o passe (1 imagem de destino, 3 push) e a troca do codigo dele pelo novo (overlay_k.h) */
 static int g_ovk = -1; static uint64_t g_ovk_off;
+/* (0021) Guard: o passe (amostrador, 6 texturas, 2 buffers, o quadro gerado, o buffer do menu) e a troca pelo novo */
+static int g_gdk = -1; static uint64_t g_gdk_off;
+static int lp_is_guard(const struct lp_pass *p) { return p->nbind == 11 && p->type[9] == 'I' && p->ref[9] == -3 && p->ref[10] == -11 && p->ref[6] == -22; }
 static int lp_is_ov(const struct lp_pass *p) { return g_lp->kernels[p->k].npush == 3 && p->nbind == 1 && p->type[0] == 'I'; }
 /* nao mexe no quadro ANTERIOR por causa do contador: ele esta na tela enquanto a lista roda (era a piscada) */
 static int lp_ov_skip(const struct lp_pass *p) {
@@ -155,6 +158,7 @@ static void lp_build_table(uint32_t *t, const struct lp_pass *p, int k) {
 static uint32_t *lp_emit(uint32_t *at, const struct lp_pass *p, uint64_t table, uint64_t mk, uint32_t val, const uint32_t *push, int npush) {
   struct lp_kernel ko; const struct lp_kernel *kk = &g_lp->kernels[p->k];
   if (g_ovk >= 0 && p->k == (uint32_t)g_ovk) { ko = *kk; ko.off = (uint32_t)g_ovk_off; ko.rsrc1 = OVK_R1; ko.rsrc2 = OVK_R2; kk = &ko; }   /* (0019) contador novo */
+  else if (g_gdk >= 0 && p->k == (uint32_t)g_gdk) { ko = *kk; ko.off = (uint32_t)g_gdk_off; ko.rsrc1 = GDK_R1; ko.rsrc2 = GDK_R2; kk = &ko; }   /* (0021) Guard novo */
   uint64_t cva = g_va + kk->off;                         /* codigo no inicio da alocacao */
   uint32_t v[16];
   v[0] = kk->lx; v[1] = kk->ly; v[2] = kk->lz;           at = sh(at, 0xb81c, 3, v);

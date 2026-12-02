@@ -44,7 +44,13 @@ void main() {
 	ivec2 ri = clamp(ivec2(round(r)), ivec2(0), ivec2(RW - 1, RH - 1));
 	// SAIDA RAPIDA (custo): HUD -> pixel do atual; cena parada ou longe de mudanca brusca de movimento -> fica o do
 	// Lossless sem conferir (e onde ele quase nunca erra). So perto da personagem/objetos que se movem diferente segue.
-	if (hudat(vec2(o)) > 0.02) { imageStore(outi, o, vec4(texelFetch(curt, o, 0).rgb, 1.0)); return; }
+	// (0021) HUD: so o PARADO (igual no atual e no anterior: legenda, textos fixos) vem do atual; o que mudou (mapa que
+	// rola, icones de missao que andam com a camera) fica com o gerado, a 60 FPS
+	if (hudat(vec2(o)) > 0.02) {
+		vec3 hc = texelFetch(curt, o, 0).rgb;
+		if (maxc(abs(hc - texelFetch(prevt, o, 0).rgb)) < 0.03) imageStore(outi, o, vec4(hc, 1.0));
+		return;
+	}
 	if (ext.e[2] < uint(RW * RH) / 4000u) return;
 	uint F = ui.w[12];
 	if ((F & 0x80000000u) != 0u) return;   // HDR (experimental): sem a camada do HUD certa o Guard nao pode agir; fica o gerador
