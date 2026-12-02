@@ -185,11 +185,16 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
           } else s->dbl_acc = 0;
           int32_t lim = s->fila_max;   /* (30/11) sempre 2 trocas por quadro do jogo: gerado + real, ou o real 2x */
           if (lim > 0 && s->fn_usleep && s->rate_mode) {
-            while ((int32_t)pend > lim && waited < 40000) {
+            /* (0019) piso: o jogo nao passa para a tela antes de min_ticks (28 ms) depois da liberacao anterior -> nunca
+             * corre a 60 (velocidade 2x). O injetor so liga min_ticks enquanto a frame gen esta gerando quadros. */
+            s->fast_n += now - s->rel_tsc < s->min_ticks;
+            while (((int32_t)pend > lim || now - s->rel_tsc < s->min_ticks) && waited < 40000) {
               ((fn_usleep_t)s->fn_usleep)(500); waited += 500;
               for (int q = 0; q < 16; q++) st[q] = 0;
               ((fn_fstat_t)s->fn_flipstatus)(handle, st); pend = (uint32_t)(st[6] >> 32);
+              __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi)); now = ((uint64_t)hi << 32) | lo;
             }
+            s->rel_tsc = now;
             if (waited) { s->lat_waits++; s->lat_wait_us += waited; if (waited >= 40000) s->lat_timeouts++; }
           }
           s->ring[r].wait_us = waited; s->ring[r].pend_after = pend;

@@ -33,6 +33,8 @@ struct mh_state {
   uint64_t fn_wait, skip_wait;           /* sceAgcDriverWaitUntilSafeForRendering */
   uint64_t fn_fliprate; int32_t rate_set, rc_rate, rc_rate_back, rate_tick;   /* sceVideoOutSetFlipRate; rate_set conta as chamadas */
   int32_t rate_fix, held_run;            /* (v1.2.1, PR #25) 60 Hz de novo depois que o jogo voltou sozinho para 30 Hz; quadros segurados em seguida */
+  /* (0019) piso de tempo por entrega do jogo (rdtsc; 0 = desligado) e quantas entregas vieram cedo demais */
+  uint64_t min_ticks, rel_tsc; uint32_t fast_n, pad0019;   /* rel_tsc: quando o quadro anterior foi liberado */
   /* contador de FPS na tela */
   uint32_t ov_on, ov_real10, ov_tela10, pad6;
   uint32_t slot_ov[8][3];                /* [slot][overlay j]: posicao (palavras) dos 3 parametros */

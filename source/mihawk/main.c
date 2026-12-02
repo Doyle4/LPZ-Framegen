@@ -22,6 +22,7 @@
 #include "blob_bin.h"
 #include "blob_off.h"
 #include "font_bin.h"
+#include "overlay_k.h"   /* (0019) contador de FPS novo */
 #ifndef MODE
 #define MODE 1
 #endif
@@ -143,9 +144,9 @@ static unsigned send_report(FILE *f, const struct mh_state *st) {
   if (!lf) { fprintf(f, "report: sem log\n"); return 0; }
   static char body[200000]; uint32_t fw0 = kernel_get_fw_version();
   size_t n = (size_t)snprintf(body, 2048, "resumo: " LPZ_VERSION " fw %x.%02x ID %s | tela %d Hz | hdr %d | jogo pediu 30 Hz %u (segurados %u) | voltou a 30 Hz %d"
-      " | pausas (repouso) %d | gancho controle %d taxa %d | outro mod mexeu %d | gerados %lu chamadas %lu | sessao anterior %s\n\n",
+      " | pausas (repouso) %d | gancho controle %d taxa %d | outro mod mexeu %d | gerados %lu chamadas %lu | jogo cedo demais %u | sessao anterior %s\n\n",
       (fw0 >> 24) & 0xff, (fw0 >> 16) & 0xff, g_player_id, g_diag.hz, g_hdr, st->game_rate_calls, st->game_rate_held, st->rate_fix,
-      g_diag.pauses, g_diag.pad_rc, g_diag.rate_rc, g_diag.enforced, st->gen_frames, st->calls,
+      g_diag.pauses, g_diag.pad_rc, g_diag.rate_rc, g_diag.enforced, st->gen_frames, st->calls, st->fast_n,
       g_diag.prev_end < 0 ? "-" : g_diag.prev_end ? "normal" : "no meio");
   if (n >= 2048) n = 2047;
   n += fread(body + n, 1, sizeof body - n, lf); fclose(lf);
@@ -389,16 +390,20 @@ static void menu_present(pid_t pid, FILE *f, struct mh_state *s, uint64_t now_ms
 }
 /* contador de FPS: mede no segundo que passou e le /data/lpz/config.txt (fps_na_tela=0|1) */
 static uint64_t g_lc, g_lg, g_lt;
+static uint64_t g_min_ticks, g_min_on;   /* (0019) piso por quadro: valor e o que esta ligado no jogo */
 static void ov_update(pid_t pid, struct mh_state *s) {
   struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
   uint64_t now = (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)ts.tv_nsec / 1000ULL;
-  uint32_t on = (uint32_t)g_set.fps;
+  uint32_t on = (uint32_t)g_set.fps | (g_set.fps && g_hdr ? 2u : 0u);   /* (0019) bit 1: HDR, cores mais baixas */
   if (g_lt && now > g_lt) {
     double dt = (now - g_lt) / 1e6;
     /* mesma ordem da struct: ov_on, ov_real10, ov_tela10 */
     uint32_t v[3] = {on, (uint32_t)((s->calls - g_lc) * 10.0 / dt + 0.5), (uint32_t)((s->calls - g_lc + s->gen_frames - g_lg) * 10.0 / dt + 0.5)};
     kernel_proc_copyin(pid, v, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, ov_on), sizeof v);
   }
+  /* (0019) piso so enquanto a frame gen gera quadros (carregamento, pausa e frame gen desligada ficam de fora) */
+  { uint64_t want = s->gen_frames - g_lg >= 5 ? g_min_ticks : 0;
+    if (want != g_min_on && !kernel_proc_copyin(pid, &want, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, min_ticks), 8)) g_min_on = want; }
   g_lc = s->calls; g_lg = s->gen_frames; g_lt = now;
 }
 /* diagnostico de ritmo: intervalos entre entregas do jogo e estado da fila de exibicao */
@@ -508,6 +513,21 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
     fprintf(f, "vetores do jogo: texturas fora do previsto (%ux%u)\n", g_ext_w[0], g_ext_h[0]);
     remove("/data/lpz/modo_em_teste");   /* recusa de proposito: nao e queda (a protecao nao deve trocar de modo) */
     return 0; }
+  /* (0019) contador novo: o codigo vai num espaco livre da alocacao (depois da fonte; senao, a sobra da area de codigo) */
+  static uint32_t ovk[sizeof OVK_CODE / 4];
+  g_ovk = -1;
+  for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_ov(&g_lp->passes[i])) { g_ovk = g_lp->passes[i].k; break; }
+  if (g_ovk >= 0) {
+    uint64_t a = (g_lp->off_ui + 4096 + FONT_LEN + 255) & ~255ULL, lim = g_lp->off_images;
+    if (s->pipe_kind == 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;                   /* MihawkGen: as listas duplas ficam ali */
+    if (a + sizeof OVK_CODE > lim) { a = ((uint64_t)g_lp->code_len + 255) & ~255ULL; lim = g_lp->off_tables; }
+    if (a + sizeof OVK_CODE <= lim) {
+      memcpy(ovk, OVK_CODE, sizeof ovk);
+      for (unsigned j = 0; j < sizeof OVK_HI / 2; j++) ovk[OVK_HI[j]] = (ovk[OVK_HI[j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu);
+      g_ovk_off = a;
+    } else g_ovk = -1;
+  }
+  fprintf(f, "contador de FPS: %s\n", g_ovk >= 0 ? "novo" : "o do pacote (sem espaco para o novo)");
   uint64_t tbl_bytes = 2ULL * LP_NVAR * g_lp->npasses * (uint64_t)g_lp->table_sz;
   uint8_t *code = malloc(g_lp->code_len), *tables = calloc(1, tbl_bytes), *streams = calloc(1, 8 * MH_STREAM_SLOT);
   if (!code || !tables || !streams) { free(code); free(tables); free(streams); return 0; }
@@ -533,6 +553,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   static uint8_t zero[0x10000];
   int ok = !big &&
            upload(pid, g_va, code, g_lp->code_len, f, "codigo") == 0 &&
+           (g_ovk < 0 || upload(pid, g_va + g_ovk_off, ovk, sizeof ovk, f, "contador") == 0) &&
            upload(pid, g_va + g_lp->off_tables, tables, tbl_bytes, f, "tabelas") == 0 &&
            upload(pid, g_va + g_lp->off_mark, zero, 0x1000, f, "marcas") == 0 &&
            upload(pid, g_va + g_lp->off_const, g_lp->consts, g_lp->consts_len, f, "constantes") == 0 &&
@@ -956,13 +977,16 @@ int main(void) {
     else if (gst[0] > 3) notify("LPZ Framegen: another tool (a mod menu or patch) uses the memory LPZ needs. Frame generation not started");
     else notify("LPZ Framegen: the game display was not prepared. Close the game and open it again");
     return 1; }
+  /* (0019) piso de tempo por entrega do jogo: 28 ms em rdtsc (o jogo e 30 FPS = 33 ms; 60 FPS = velocidade 2x) */
+  if (!g_tsc_mhz) { uint64_t a0 = rd_tsc(); usleep(200000); g_tsc_mhz = (rd_tsc() - a0) / 200000.0; }
+  g_min_ticks = s.fn_usleep && access("/data/lpz/sem_piso", F_OK) ? (uint64_t)(28.0 * 1000.0 * g_tsc_mhz) : 0;   /* ligado pelo ov_update */
+  fprintf(f, "piso por quadro do jogo: %s (relogio %.1f MHz)\n", g_min_ticks ? "28 ms com a frame gen gerando" : "desligado (/data/lpz/sem_piso)", g_tsc_mhz);
   /* quadro extra: so com o 4o buffer (boot3 da Private). Conta corrente da tela em unidades de 1 atualizacao (16,67 ms) */
   s.gen_idx2 = -1;
   if (gst[9] == 2) {
     /* desligado por padrao: com a GPU no limite (cidade), a rede 2x atrasou o jogo (35 -> 36,6 ms) e piorou.
      * Para testar: criar /data/lpz/quadro_extra */
     g_gen2 = g_gen + 0x2000000; s.gen_idx2 = (int32_t)gst[1] + 1; s.dbl_on = !access("/data/lpz/quadro_extra", F_OK);
-    uint64_t a0 = rd_tsc(); usleep(200000); g_tsc_mhz = (rd_tsc() - a0) / 200000.0;
     s.dbl_ticks = (uint64_t)(16.6667 * 1000.0 * g_tsc_mhz);
     fprintf(f, "quadro extra: ligado (relogio %.1f MHz, conta corrente da tela)\n", g_tsc_mhz);
   }
@@ -1101,6 +1125,9 @@ int main(void) {
       { static uint32_t last_held; if (s.game_rate_held != last_held && t % 10 == 0) {   /* (0009) */
           fprintf(f, "t=%d o jogo pediu 30 Hz (menu/cutscene): segurado em 60 Hz (%u de %u pedidos, ultimo=%d)\n", t, s.game_rate_held, s.game_rate_calls, s.game_rate_last);
           last_held = s.game_rate_held; } }
+      { static uint32_t last_fast; if (s.fast_n != last_fast && t % 10 == 0) {   /* (0019) */
+          fprintf(f, "t=%d o jogo entregou cedo demais (ia correr a 60 = velocidade 2x): %u vezes, segurado pelo piso de 28 ms\n", t, s.fast_n);
+          last_fast = s.fast_n; } }
       { static int32_t last_fix; if (s.rate_fix != last_fix) { fprintf(f, "t=%d o jogo voltou para 30 Hz: 60 Hz de novo (%d vezes)\n", t, s.rate_fix); last_fix = s.rate_fix; } }
       if (t % 5 == 2) enforce_needs(pid, f, s.calls);   /* outro patch mexeu em resolucao / motion blur? devolve */
       {   /* rasgo na tela: o jogo pode pedir troca sem vsync; a rotina no jogo troca por vsync (arquivo /data/lpz/sem_vsync desliga) */
