@@ -136,18 +136,25 @@ static int md_row_h(const struct md_row *r) {
 /* desenha a vista inteira; devolve a altura usada da imagem (painel + margens) */
 static int md_render(uint32_t *buf, int w, int h, const struct md_view *v) {
   g_md_buf = buf; g_md_w = w; g_md_h = h;
-  memset(buf, 0, (size_t)w * h * 4);
   g_md_compact = 0;   /* (0025) pagina que nao cabe: linhas de opcao com 88 px */
   int ph = 0; for (int i = 0; i < v->n; i++) ph += md_row_h(&v->r[i]);
   if (ph + 70 > h - 2 * MD_MARGIN) { g_md_compact = 1; ph = 0; for (int i = 0; i < v->n; i++) ph += md_row_h(&v->r[i]); }
   ph += 70;                                                   /* folga embaixo */
   if (ph > h - 2 * MD_MARGIN) ph = h - 2 * MD_MARGIN;
   float X0 = MD_MARGIN, Y0 = MD_MARGIN, X1 = X0 + MD_PW, Y1 = Y0 + ph;
+  /* (0031) o fundo (sombra, painel, brilho, borda) so muda com a altura da pagina: desenha uma vez e copia */
+  static uint32_t base[MD_OW * MD_OH_MAX]; static int base_ph = -1;
+  int cache = w == MD_OW && h == MD_OH_MAX;
+  if (cache && base_ph == ph) memcpy(buf, base, sizeof base);
+  else {
+  memset(buf, 0, (size_t)w * h * 4);
   md_shadow(X0 + 8, Y0 + 24, X1 + 8, Y1 + 24, 52, 50, 0.55f);
   md_rrect(X0, Y0, X1, Y1, 52, 0.047f, 0.059f, 0.094f, 0.95f);   /* painel */
   for (int y = (int)Y0; y < (int)Y0 + 300; y++)               /* brilho suave no topo */
     for (int x = (int)X0; x < (int)X1; x++) if (md_sd_rrect(x + 0.5f, y + 0.5f, X0, Y0, X1, Y1, 52) < 0) md_px(x, y, 0.24f, 0.39f, 0.71f, 0.10f * (1.0f - (y - Y0) / 300.0f));
   md_rrect_stroke(X0, Y0, X1, Y1, 52, 3, 1, 1, 1, 0.13f);
+  if (cache) { memcpy(base, buf, sizeof base); base_ph = ph; }
+  }
   int x = (int)X0 + MD_PAD, xr = (int)X1 - MD_PAD, y = (int)Y0 + 40;
   for (int i = 0; i < v->n; i++) {
     const struct md_row *r = &v->r[i]; int rh = md_row_h(r), yc = y + rh / 2;
