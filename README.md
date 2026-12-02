@@ -15,6 +15,14 @@ Built and tested against one title so far: **PPSA38500**. Two frame generators a
 
 On top of either one, **Guard** uses the game's own motion vectors and depth to fix what the generator gets wrong: the character's head and hair, subtitles copied by the generator, the dark band at the screen edge, and text that smears when it moves.
 
+## What's new in v1.3.1
+
+Bug fixes for v1.3. Just replace the elf. Your `lossless.pack` keeps working.
+
+1. **Game freezing at start with VI-Patch "Skip intro logos".** Without the intro, LPZ found the game's textures while it was still loading and started frame generation on the very first frame, and the GPU hung. LPZ now waits until the game scene is really drawing (about 1 second), so skipping the intro is safe.
+2. **Safer game close.** When you close the game, LPZ does nothing until the game is completely gone, then waits quietly for the next start. No more "ready. Start the game" notification every time you close it.
+3. **FPS counter:** cleaner 6 and 9.
+
 ## What's new in v1.3
 
 Bug fixes and polish for v1.2.1. Just replace the elf. **Your `lossless.pack` keeps working**: LPZ updates the FPS counter and Guard inside it when it loads, so there is no need to build it again.
@@ -222,11 +230,19 @@ Settings are saved in `/data/lpz/config.txt`. Logs are in `/data/lpz/*.txt`.
 | Crash when closing the game / in rest mode | v1.3 |
 | FPS counter flickering | v1.3 |
 | Update from the PS5 Payload Manager | v1.3 (`payloads.json` source) |
-| Skip intro | Not in LPZ: use VI-Patch |
+| Skip intro | Not in LPZ: use VI-Patch (works with LPZ since v1.3.1) |
+| Game freezing at start with VI-Patch intro skip | v1.3.1 |
+| Kernel panic when closing the game | v1.3.1: LPZ stays out of the way while the game closes (feedback welcome) |
 | Character flicker in Performance | v1.2.1 |
 | Firmware 9.60 | Investigating |
 
 ## Changelog
+
+**v1.3.1**
+- See [What's new in v1.3.1](#whats-new-in-v131).
+
+**v1.3**
+- See [What's new in v1.3](#whats-new-in-v13).
 
 **v1.2.1**
 - See [What's new in v1.2.1](#whats-new-in-v121). Thanks to the authors of PR #12 and PR #25 for the memory-area findings and the 30 Hz fix.
