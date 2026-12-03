@@ -70,7 +70,7 @@ Fixes for what you reported on v1.2. Just replace the elf: LPZ cleans up old set
 
 ### The three most requested
 
-1. **HDR.** Leave HDR on and LPZ just works: frame generation runs in HDR, with a notification that this mode is experimental. Turn HDR off for the best image. [Details](#hdr-experimental)
+1. **HDR.** Leave HDR on and LPZ just works: frame generation runs in real 10-bit HDR. SDR still gives the cleanest image (more presets). [Details](#hdr)
 2. **Lossless Scaling frame generation.** If you own Lossless Scaling, open the [LPZ Lossless Builder](https://lilpez.github.io/LPZ-Framegen/builder/), drop your own `Lossless.dll` and copy the file it makes to the PS5. It runs in your browser: your file is not uploaded anywhere. [Step by step](#lossless-generator-optional)
 3. **Character fix.** The head and upper body no longer flicker or vanish when you spin the camera: the character is now taken from the real frame inside her outline, instead of being guessed pixel by pixel.
 
@@ -92,7 +92,7 @@ Fixes for what you reported on v1.2. Just replace the elf: LPZ cleans up old set
 | Console | Base PS5 (Fat or Slim), jailbroken. Developed on firmware 13.60; testers report it running on 4.03, 7.61, 11.60 and 13.40 too. **PS5 Pro is not supported.** |
 | Homebrew | **kstuff** (kernel patches), **elfldr** listening on port **9021**, and **PS5 Payload Manager** to load payloads automatically. |
 | Game | **PPSA38500**, version **01.002.001** (tested). Testers report 01.002.002 working too. Other regions or versions are untested. |
-| Display | A 60 Hz TV or monitor. HDR off gives the best image; with HDR on LPZ runs in an experimental mode (see [HDR](#hdr-experimental)). |
+| Display | A 60 Hz TV or monitor. HDR on or off. SDR has more presets (see [HDR](#hdr)). |
 
 **On a PS5 Pro?** Check out [ps5-mvfg](https://github.com/Swordpdf/ps5-mvfg) by Sword, with 40 → 120 frame generation for the Pro.
 
@@ -180,12 +180,11 @@ Lossless Scaling is a paid app by THS. **LPZ does not include any of it.** If yo
 
 The pack is made for your copy and for this version of LPZ. **Do not share it.** After updating LPZ, if Lossless turns grey again, build the pack again with the builder from the same release. The page needs an internet connection the first time it opens (to load its Python runtime); your file still stays on your computer.
 
-## HDR (experimental)
+## HDR
 
-Nothing to set up: if HDR is on in the PS5 settings, LPZ just works in HDR and shows a notification that this mode is experimental. **For the best experience, turn HDR off** (Settings > Screen and Video > Video Output > HDR).
+Nothing to set up: if HDR is on in the PS5 settings, LPZ just works in HDR (10-bit, the same picture the game outputs).
 
-- In HDR the game's motion vectors cannot be read yet, so only the **Performance** preset is available: the character and subtitle fixes, without motion blur. In HDR the character fix keeps her animation at 30 while the scenery runs at 60.
-- **Save your game before quitting.** One tester saw the console freeze when closing the game in HDR on firmware 13.60 (about 1 in 5 times). On the development console it closed normally every time.
+- In HDR the game does not provide its motion vectors, so only the **Performance** preset is available: the character and subtitle fixes, without motion blur. In HDR the character fix keeps her animation at 30 while the scenery runs at 60.
 - Turning HDR on while the game is already running does not give real HDR: the console only converts the picture.
 
 ## Known issues
