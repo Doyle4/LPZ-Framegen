@@ -123,7 +123,10 @@ static int try_patch(pid_t pid) {
   { const char *vc = vi_hard_conflict();   /* (0038) uma opcao ligada do VI-Patch usa a mesma memoria: nao mexe em nada */
     if (vc) { fprintf(g_log, "VI-Patch \"%s\" ligado: usa a mesma memoria do LPZ; nada aplicado (o VI-Patch tem prioridade)\n", vc);
       notify("LPZ Framegen: a VI-Patch option you enabled uses the same memory. LPZ stays out (VI-Patch has priority)"); return -9; } }
-  { uint64_t ehb = eh_cave_base(pid, g_log);   /* (0038) fora das cavernas de .text/bss do VI-Patch */
+  { static int eh_fails;   /* (0040) o boot3 pega o jogo no 1o milissegundo: o modulo pode ainda nao estar todo na lista */
+    uint64_t ehb = eh_cave_base(pid, eh_fails ? NULL : g_log);   /* (0038) fora das cavernas de .text/bss do VI-Patch */
+    if ((!ehb || eh_make_exec(pid, ehb, NULL)) && ++eh_fails < 1500) return 0;   /* (0040) tenta de novo */
+    if (eh_fails) fprintf(g_log, "eh-cave: %d tentativa(s) ate a area ficar pronta\n", eh_fails);
     if (!ehb || eh_make_exec(pid, ehb, g_log)) { fprintf(g_log, "area de codigo no .eh_frame indisponivel: nada aplicado\n");
       notify("LPZ Framegen: could not prepare the code area. Frame generation not started"); return -9; }
     g_cave_va = ehb + EH_CAVE3_OFF; }

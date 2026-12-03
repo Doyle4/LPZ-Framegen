@@ -336,8 +336,17 @@ static uint32_t build_stream(uint32_t *w, int k, int foto, int solo) {
 }
 /* envio pela area de passagem: copyin na memoria comum, a rotina no jogo copia para a GPU */
 static uint64_t g_stg; static uint32_t g_seq;
+/* (0040) a rotina ja parou (pedido de parada, tela do jogo mudou ou memoria devolvida): nada mais vai para o va/stg dela,
+ * que podem ja ter sido devolvidos ao sistema e reaproveitados pelo jogo */
+static int fg_stopped(pid_t pid) {
+  int32_t sr[2] = {0, 0}; uint32_t tr = 0;
+  if (kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, stage), sr, sizeof sr) ||
+      kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, disp_trip), &tr, 4)) return 1;
+  return sr[0] == 9 || sr[1] || tr;
+}
 static int upload(pid_t pid, uint64_t va, const void *src, uint64_t len, FILE *f, const char *what) {
   uint64_t off = va - g_va, done = 0; int rc = 0;
+  if (fg_stopped(pid)) { fprintf(f, "envio de %s cancelado: a frame gen ja parou (0040)\n", what); return -1; }
   while (done < len && !rc) {
     uint64_t n = len - done < MH_STG_SIZE ? len - done : MH_STG_SIZE, n8 = (n + 7) & ~7ULL;
     if (kernel_proc_copyin(pid, (const uint8_t *)src + done, g_stg, n)) { rc = -1; break; }
@@ -501,11 +510,11 @@ static void trip_report(FILE *f, int t, struct mh_state *s) {
   g_tr_n = g_tr_bad = 0;
 }
 /* (0039) tela do jogo: buffers 0 e 1 da tabela, formato (24 HDR / 28 SDR), aviso de reset e estado da rotina do 3o buffer */
-struct disp_id { uint64_t b0, b1; uint32_t reset, cave; uint8_t fmt; };
+struct disp_id { uint64_t b0, b1; uint32_t reset, cave; uint8_t fmt; };   /* (0040) reset: so o byte 0xE3BDD40 (o jogo usa 0xE3BDD41/42 para outras coisas) */
 static int disp_read(pid_t pid, struct disp_id *d) {
   memset(d, 0, sizeof *d);
   return !kernel_proc_copyout(pid, BASE + 0xE3BEE20, &d->b0, 8) && !kernel_proc_copyout(pid, BASE + 0xE3BEE40, &d->b1, 8) &&
-         !kernel_proc_copyout(pid, BASE + 0xE3BDD40, &d->reset, 4) && !kernel_proc_copyout(pid, BASE + 0xE7C6F80, &d->cave, 4) &&
+         !kernel_proc_copyout(pid, BASE + 0xE3BDD40, &d->reset, 1) && !kernel_proc_copyout(pid, BASE + 0xE7C6F80, &d->cave, 4) &&
          !kernel_proc_copyout(pid, MH_FMT_ADDR, &d->fmt, 1);
 }
 /* (0039) ideia do gk-lzp-lsfg: na abertura o jogo pode trocar SDR/HDR e refazer os buffers de tela algumas vezes. So segue
@@ -525,15 +534,18 @@ static void disp_settle(pid_t pid, FILE *f) {
   fprintf(f, "tela do jogo nao firmou em 2 min (formato %u, reset %u, 3o buffer %u): seguindo assim mesmo\n", a.fmt, a.reset, a.cave);
 }
 /* publica no estado do jogo as listas (slots) e liga (stage 5) */
+static struct disp_id g_disp0; static int g_disp0_ok;   /* (0040) tela do jogo lida junto com g_game */
 static void pipe_publish(pid_t pid, struct mh_state *s) {
+  if (fg_stopped(pid)) return;   /* (0040) nao religa (stage 5) uma rotina que ja parou: ela devolveria a memoria de novo */
 #define PUB(field) kernel_proc_copyin(pid, &s->field, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, field), sizeof s->field)
   PUB(slot_words); PUB(slot_ov); PUB(slot_rc); PUB(slot_cap); PUB(off_stream); PUB(off_ui); PUB(nvar); PUB(solo0); PUB(pipe_kind);
   s->dbl_pend_max = g_set.fila > 0 ? (uint32_t)g_set.fila : 4;   /* quadro extra: so com a fila ate o nivel normal */
   PUB(off_dbl); PUB(dbl_words); PUB(dbl_ov); PUB(gen_idx2); PUB(dbl_ticks); PUB(dbl_pend_max); PUB(dbl_on);
   uint32_t z = 0; kernel_proc_copyin(pid, &z, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, hist), 4);
   apply_live(pid); ui_push(pid);
-  { struct disp_id d; if (disp_read(pid, &d) && d.b0 && d.b1) {   /* (0039) a rotina confere isto a cada quadro */
-      s->disp_buf1 = d.b1; s->disp_reset = d.reset; s->disp_fmt = d.fmt; s->disp_buf0 = d.b0;
+  { const struct disp_id *d = &g_disp0; if (g_disp0_ok && d->b0 && d->b1) {   /* (0039) a rotina confere isto a cada quadro */
+      /* (0040) a tela de quando os buffers do jogo foram lidos (g_game), nao a de agora: se o jogo trocou no meio, a rotina para */
+      s->disp_buf1 = d->b1; s->disp_reset = d->reset; s->disp_fmt = d->fmt; s->disp_buf0 = d->b0;
       PUB(disp_buf1); PUB(disp_reset); PUB(disp_fmt); PUB(disp_buf0); } }
   int32_t st = 5; kernel_proc_copyin(pid, &st, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, stage), 4);
 #undef PUB
@@ -1056,6 +1068,8 @@ int main(void) {
   s.mask_c1 = COMBOS[g_set.c_menu].mask; s.mask_c2 = COMBOS[g_set.c_fg].mask;
   disp_settle(pid, f);   /* (0039) */
   for (int i = 0; i < 2; i++) g_game[i] = kernel_proc_getlong(pid, BASE + 0xE3BEE20 + i * 32);
+  g_disp0_ok = disp_read(pid, &g_disp0) && g_disp0.b0 == g_game[0] && g_disp0.b1 == g_game[1];   /* (0040) */
+  if (!g_disp0_ok) fprintf(f, "tela do jogo mudou durante a leitura: a rotina nao confere a tela nesta sessao\n");
   uint32_t gst[10]; kernel_proc_copyout(pid, BASE + 0xE7C6F80, gst, sizeof gst);
   g_gen = *(uint64_t *)&gst[2]; s.gen_idx = (int32_t)gst[1];
   fprintf(f, "3o buffer: estado=%u indice=%u va=%#lx; buffers nossos=%u (4o: indice %u, va %#lx)\n", gst[0], gst[1], g_gen,

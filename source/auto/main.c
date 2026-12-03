@@ -161,7 +161,7 @@ int main(void) {
   { static const char *const old[] = {"/data/lpz/auto.txt", "/data/lpz/auto_prev.txt", "/data/lpz/boot3.txt",
                                       "/data/lpz/mihawk.txt", "/data/lpz/mihawk_prev.txt"};
     for (size_t i = 0; i < sizeof old / sizeof *old; i++) remove(old[i]); }
-  g_log = fopen("/data/lpz/LPZ_LOG.txt", "w");
+  g_log = fopen("/data/lpz/LPZ_LOG.txt", "a");   /* (0040) "a": o boot3 e a frame gen escrevem no mesmo arquivo; com "w" o launcher gravava por cima deles */
   if (g_log) { uint32_t fw = kernel_get_fw_version(); char id[16] = "-";
     FILE *fi = fopen("/data/lpz/id.txt", "r"); if (fi) { if (fgets(id, sizeof id, fi)) id[strcspn(id, "\r\n")] = 0; fclose(fi); }
     setvbuf(g_log, NULL, _IONBF, 0);
@@ -191,7 +191,7 @@ int main(void) {
     char line[200];
     /* (0036) o log nao cresce para sempre: passou de 2 MB, vira LPZ_LOG_prev.txt (nada mais esta escrevendo agora) */
     if (g_log && ftell(g_log) > 2 * 1024 * 1024) { fclose(g_log); remove("/data/lpz/LPZ_LOG_prev.txt");
-      rename("/data/lpz/LPZ_LOG.txt", "/data/lpz/LPZ_LOG_prev.txt"); g_log = fopen("/data/lpz/LPZ_LOG.txt", "w");
+      rename("/data/lpz/LPZ_LOG.txt", "/data/lpz/LPZ_LOG_prev.txt"); g_log = fopen("/data/lpz/LPZ_LOG.txt", "a");   /* (0040) "a": o boot3 e a frame gen escrevem no mesmo arquivo; com "w" o launcher gravava por cima deles */
       if (g_log) setvbuf(g_log, NULL, _IONBF, 0); logf2("log anterior passou de 2 MB: agora em LPZ_LOG_prev.txt"); }
     /* 1. sem jogo: dispara o boot3 (ele espera o jogo para sempre) */
     while (find_game() > 0) idle(2);              /* (se ligou com o jogo aberto, espera ele fechar) */
