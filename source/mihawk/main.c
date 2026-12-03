@@ -1309,9 +1309,15 @@ int main(void) {
       if (g_guard_on && t - g_guard_t >= 15 && s.stage == 5 && s.gen_frames + s.solo_frames > g_guard_frames + 300) { remove(MODE_GUARD); g_guard_on = 0; fprintf(f, "protecao: modo %u ok\n", s.pipe_kind); }
       if (!g_guard_on && g_guard_t < 0) { g_guard_t = t; g_guard_frames = s.gen_frames + s.solo_frames; g_guard_on = 1; }
       if (t == 30 && g_ib && s.gen_frames + s.solo_frames > 300) { remove("/data/lpz/ib_em_teste"); fprintf(f, "lista por ponteiro: ok\n"); }
-      if (g_hdr) { FILE *hv = fopen("/data/lpz/hdr_sem_vetores", "rb"); int nv = hv != NULL; if (hv) fclose(hv);   /* (0041) */
+      if (g_hdr) { FILE *hv = fopen("/data/lpz/hdr_sem_vetores", "rb"); int nv = hv != NULL, arq = nv; if (hv) fclose(hv);   /* (0041) */
+        /* (0043) em HDR a 1a busca pode pegar a textura PROVISORIA da tela de carregamento (2304x1312: fora de 16:9, cena e nao
+         * vetores; era a "textura com lixo" de 30/11). Enquanto for ela, nada de vetores; quando a busca seguinte acha a de
+         * verdade (2304x1296, o mesmo descritor do SDR) eles voltam */
+        int prov = g_ext_w[0] && abs((int)g_ext_h[0] * 16 - (int)g_ext_w[0] * 9) > 16;
+        nv = nv || prov;
         if (nv != g_hdr_novec) { g_hdr_novec = nv; apply_live(pid); ui_push(pid); g_ov_dirty = 1;
-          fprintf(f, "t=%d HDR: vetores do jogo %s (arquivo hdr_sem_vetores)\n", t, nv ? "DESLIGADOS (modo antigo)" : "ligados"); } }
+          fprintf(f, "t=%d HDR: vetores do jogo %s (%s, %ux%u)\n", t, nv ? "DESLIGADOS" : "ligados",
+                  prov ? "textura provisoria do carregamento" : arq ? "arquivo hdr_sem_vetores" : "textura de vetores certa", g_ext_w[0], g_ext_h[0]); } }
       if (g_hdr) { FILE *hg = fopen("/data/lpz/hdr_sem_guard", "rb"); int on = hg == NULL; if (hg) fclose(hg);   /* arquivo presente: gerador puro em HDR */
         if (on != g_hdr_guard) { g_hdr_guard = on; apply_live(pid); ui_push(pid); fprintf(f, "t=%d HDR: Guard %s (arquivo hdr_sem_guard)\n", t, on ? "ligado" : "parado"); } }
       if (!access("/data/lpz/capturar", F_OK)) { remove("/data/lpz/capturar"); capture(pid, f, &s); RD(); }
