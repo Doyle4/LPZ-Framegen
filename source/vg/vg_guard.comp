@@ -48,6 +48,10 @@ void main() {
 	// rola, icones de missao que andam com a camera) fica com o gerado, a 60 FPS
 	if (hudat(vec2(o)) > 0.02) {
 		vec3 hc = texelFetch(curt, o, 0).rgb;
+		// (0043) LEGENDA (#62): na faixa de baixo/centro TODO o HUD vem do atual, o contorno translucido da letra tambem. Antes
+		// o teste "parado" abaixo falhava na borda translucida (o fundo atras dela muda) e a letra ficava com o gerador:
+		// tremida/duplicada. A regra "LEG" mais abaixo nunca rodava (este bloco ja retornava para todo pixel com HUD)
+		if ((ui.w[12] & 1u) != 0u && (ui.w[12] & 0x80000000u) == 0u && o.y > 1700 && o.x > 768 && o.x < 3072) { imageStore(outi, o, vec4(hc, 1.0)); return; }
 		// (0024) decide pela REGIAO: so fica o atual se o HUD opaco em volta (8 pontos a 96 px) tambem esta parado. Mapa grande
 		// rolando / minimapa girando: a regiao inteira fica com o gerado (decidir pixel a pixel picotava as estradas do mapa)
 		bool still = maxc(abs(hc - texelFetch(prevt, o, 0).rgb)) < 0.03;

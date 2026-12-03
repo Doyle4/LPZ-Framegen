@@ -13,7 +13,19 @@ Built and tested against one title so far: **PPSA38500**. Two frame generators a
 - **MihawkGen** (built in, works for everyone): a small neural network that runs on the PS5's own GPU.
 - **Lossless** (optional): the frame generation from **Lossless Scaling**. LPZ does not include it. If you own Lossless Scaling, the [LPZ Lossless Builder](https://lilpez.github.io/LPZ-Framegen/builder/) turns your own copy into a file the PS5 can load ([how](#lossless-generator-optional)).
 
-On top of either one, **Guard** uses the game's own motion vectors and depth to fix what the generator gets wrong: the character's head and hair, subtitles copied by the generator, the dark band at the screen edge, and text that smears when it moves.
+On top of either one, **Guard** uses the game's own motion vectors and depth (in SDR) to fix what the generator gets wrong: the character's head and hair, subtitles copied by the generator, the dark band at the screen edge, and text that smears when it moves.
+
+## What's new in v1.3.2
+
+Bug fixes for v1.3.1. Just replace the elf. Your `lossless.pack` keeps working.
+
+1. **Works together with VI-Patch.** LPZ's code and data no longer use the same free memory as VI-Patch options (Freecam, Gyro aim, No clothing and others): they now live at the end of a game section that nothing else uses (method from Kuri - LPZ). Where both do the same thing (weather fix, no vignette, 1080p), LPZ leaves it to VI-Patch. If a VI-Patch option still needs LPZ's memory, LPZ stays off and the notification names the option.
+2. **Works with the Arabic / Persian translation patches** (same memory change).
+3. **HDR is no longer experimental.** In HDR the third buffer uses the right memory type (the freeze some testers saw when closing the game in HDR), and LPZ waits for the game's display to settle before starting. If the game changes its display mode mid-session, frame generation pauses safely until you restart the game.
+4. **Subtitles no longer shake or double.** The whole subtitle, outline included, now comes from the real frame.
+5. **Clearer notifications.** Short messages that say what is going on: "ready - open the game", "game detected, 60 FPS turns on by itself after loading", "60 FPS ON". When something stops it, the notification says why and that the game keeps running at 30 FPS. No more "MihawkGen OFF" when you just close the game.
+6. **One log file**, `/data/lpz/LPZ_LOG.txt`, with the reason when frame generation does not start. "Report a problem" sends it.
+7. **Second video output:** LPZ no longer replaces its first buffer.
 
 ## What's new in v1.3.1
 
@@ -78,7 +90,7 @@ Fixes for what you reported on v1.2. Just replace the elf: LPZ cleans up old set
 
 ### The three most requested
 
-1. **HDR.** Leave HDR on and LPZ just works: frame generation runs in HDR, with a notification that this mode is experimental. Turn HDR off for the best image. [Details](#hdr-experimental)
+1. **HDR.** Leave HDR on and LPZ just works: frame generation runs in HDR, with a notification that this mode is experimental. Turn HDR off for the best image. [Details](#hdr)
 2. **Lossless Scaling frame generation.** If you own Lossless Scaling, open the [LPZ Lossless Builder](https://lilpez.github.io/LPZ-Framegen/builder/), drop your own `Lossless.dll` and copy the file it makes to the PS5. It runs in your browser: your file is not uploaded anywhere. [Step by step](#lossless-generator-optional)
 3. **Character fix.** The head and upper body no longer flicker or vanish when you spin the camera: the character is now taken from the real frame inside her outline, instead of being guessed pixel by pixel.
 
@@ -100,7 +112,7 @@ Fixes for what you reported on v1.2. Just replace the elf: LPZ cleans up old set
 | Console | Base PS5 (Fat or Slim), jailbroken. Developed on firmware 13.60; testers report it running on 4.03, 7.61, 11.60 and 13.40 too. **PS5 Pro is not supported.** |
 | Homebrew | **kstuff** (kernel patches), **elfldr** listening on port **9021**, and **PS5 Payload Manager** to load payloads automatically. |
 | Game | **PPSA38500**, version **01.002.001** (tested). Testers report 01.002.002 working too. Other regions or versions are untested. |
-| Display | A 60 Hz TV or monitor. HDR off gives the best image; with HDR on LPZ runs in an experimental mode (see [HDR](#hdr-experimental)). |
+| Display | A 60 Hz TV or monitor. HDR on or off. SDR has more presets (see [HDR](#hdr)). |
 
 **On a PS5 Pro?** Check out [ps5-mvfg](https://github.com/Swordpdf/ps5-mvfg) by Sword, with 40 → 120 frame generation for the Pro.
 
@@ -188,18 +200,17 @@ Lossless Scaling is a paid app by THS. **LPZ does not include any of it.** If yo
 
 The pack is made for your copy and for this version of LPZ. **Do not share it.** After updating LPZ, if Lossless turns grey again, build the pack again with the builder from the same release. The page needs an internet connection the first time it opens (to load its Python runtime); your file still stays on your computer.
 
-## HDR (experimental)
+## HDR
 
-Nothing to set up: if HDR is on in the PS5 settings, LPZ just works in HDR and shows a notification that this mode is experimental. **For the best experience, turn HDR off** (Settings > Screen and Video > Video Output > HDR).
+Nothing to set up: if HDR is on in the PS5 settings, LPZ just works in HDR (10-bit, the same picture the game outputs).
 
-- In HDR the game's motion vectors cannot be read yet, so only the **Performance** preset is available: the character and subtitle fixes, without motion blur. In HDR the character fix keeps her animation at 30 while the scenery runs at 60.
-- **Save your game before quitting.** One tester saw the console freeze when closing the game in HDR on firmware 13.60 (about 1 in 5 times). On the development console it closed normally every time.
+- In HDR the game does not provide its motion vectors, so only the **Performance** preset is available: the character and subtitle fixes, without motion blur. In HDR the character fix keeps her animation at 30 while the scenery runs at 60.
 - Turning HDR on while the game is already running does not give real HDR: the console only converts the picture.
 
 ## Known issues
 
 - **The menu does not open** for some players (remapped controller buttons, some firmwares). Try **L3 + R3 + Right**, or use the browser menu at `http://<PS5 IP>:7979`.
-- **Other game patches:** v1.2.1 no longer shares memory with VI-Patch and ps-patch-system, but patches that change resolution, FPS or motion blur can still conflict. Turn those options off in the other patch.
+- **Other game patches:** since v1.3.2 LPZ works together with VI-Patch and the translation patches. Patches that change resolution, FPS or motion blur can still conflict: turn those options off in the other patch. If a VI-Patch option needs the same memory, LPZ stays off and tells you which option to turn off.
 - **50% resolution** shows visual glitches.
 - **MihawkGen and the big map:** the map can look rough while it scrolls (its motion estimation misses there). Lossless handles it.
 - **Hair** can still look a little soft in motion; the game gives no motion vectors for it.
@@ -216,7 +227,7 @@ Settings are saved in `/data/lpz/config.txt`. Logs are in `/data/lpz/*.txt`.
 
 | Request | Status |
 | --- | --- |
-| HDR support | v1.2 (experimental, works with HDR on) |
+| HDR support | v1.2; no longer experimental in v1.3.2 (Performance preset) |
 | Lossless Scaling frame generation | v1.2, from your own copy |
 | Head and upper body flicker when spinning the camera | Fixed in v1.2 (character fix) |
 | Subtitles tearing / doubling while driving | Fixed in v1.2 (subtitle fix) |
@@ -234,9 +245,16 @@ Settings are saved in `/data/lpz/config.txt`. Logs are in `/data/lpz/*.txt`.
 | Game freezing at start with VI-Patch intro skip | v1.3.1 |
 | Kernel panic when closing the game | v1.3.1: LPZ stays out of the way while the game closes (feedback welcome) |
 | Character flicker in Performance | v1.2.1 |
+| Working together with VI-Patch (Freecam, No clothing, Gyro aim) | v1.3.2 |
+| Arabic / Persian translation patches | v1.3.2 |
+| Subtitles shaking or doubling | v1.3.2 |
+| Confusing notifications | v1.3.2 |
 | Firmware 9.60 | Investigating |
 
 ## Changelog
+
+**v1.3.2**
+- See [What's new in v1.3.2](#whats-new-in-v132).
 
 **v1.3.1**
 - See [What's new in v1.3.1](#whats-new-in-v131).
@@ -284,6 +302,8 @@ Shaders are compiled for gfx1030 with Mesa RADV. The payloads build with the [ps
 - Game patch locations (resolution scale, motion blur, shadows, volumetrics, vignette, close and weather fixes) as found by **[leomars32012-cyber](https://github.com/leomars32012-cyber)**. No code from that project is included.
 - **[opengnm-psbc](https://github.com/PS4-OpenGNM/opengnm-psbc)** (MIT), built on **Mesa** (MIT), with the PS5 patch from **ps5-opengl** (GPL-3.0); **[Pyodide](https://pyodide.org)** (MPL-2.0) runs the builder's Python in the browser.
 - The menu uses the **Inter** font (SIL Open Font License 1.1; see `third_party/Inter-LICENSE.txt`).
+- **Kuri - LPZ** ([github.com/kuribox/LPZ-kuri](https://github.com/kuribox/LPZ-kuri), GPL-3.0): placing LPZ's code at the end of the game's `.eh_frame` and the VI-Patch option checks, so both run together (v1.3.2).
+- **gk-lzp-lsfg** ([github.com/gangouskhan/gk-lzp-lsfg](https://github.com/gangouskhan/gk-lzp-lsfg), GPL-3.0): HDR ideas (third buffer memory type, waiting for the display to settle) (v1.3.2).
 - Built with the **ps5-payload-sdk**.
 - **Lossless Scaling** is a product of THS and is not part of this project.
 
