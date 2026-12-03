@@ -4,7 +4,7 @@
  *
  * Fluxo: rodar com o jogo FECHADO -> espera o jogo abrir (ate 10 min) -> congela o processo
  * (SIGSTOP) -> confere os bytes originais e que o heap ainda nao foi criado -> troca
- * 0x2d80 paginas (728 MB) por HEAP_PAGES -> descongela. Log em /data/lpz/boot3.txt
+ * 0x2d80 paginas (728 MB) por HEAP_PAGES -> descongela. Log em /data/lpz/LPZ_LOG.txt (0036: um log so)
  * Baseado nos enderecos publicados pelo an FPS unlocker for PS5 (base_highres). */
 #include <sys/types.h>
 #include <sys/sysctl.h>
@@ -67,11 +67,6 @@ static int read_weather_fix(void) {   /* (0004, danidomi) "weather_fix=0" no con
 static int read_no_vignette(void) {
   int v = 1; FILE *c = fopen("/data/lpz/config.txt", "r");
   if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "no_vignette=", 12)) v = atoi(l + 12); fclose(c); }
-  return v != 0;
-}
-static int read_hdr_opt(void) {   /* com o HDR do PS5 ligado, roda no modo HDR experimental; "hdr_mode=0" no config faz o LPZ ficar de fora */
-  int v = 1; FILE *c = fopen("/data/lpz/config.txt", "r");
-  if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "hdr_mode=", 9)) v = atoi(l + 9); fclose(c); }
   return v != 0;
 }
 #include <errno.h>
@@ -141,9 +136,11 @@ static int try_patch(pid_t pid) {
   if (memcmp(h, CAVE_ORIG, 5)) { fprintf(g_log, "chamada do registro diferente: %02x%02x%02x%02x%02x\n", h[0], h[1], h[2], h[3], h[4]); return -5; }
   static const uint8_t zero[0x28];
   kernel_proc_copyin(pid, zero, CAVE_STATE, sizeof zero);
-  uint32_t opts = read_hdr_opt() ? 1u : 0u;              /* bit 0: 3o buffer tambem em HDR */
+  /* (0036) bit 0: 3o buffer tambem em HDR. Sempre ligado: a opcao saiu do menu, mas um hdr_mode=0 gravado por versao antiga
+   * deixava o LPZ de fora em HDR sem o jogador conseguir mudar (fw 12.40, menu nunca abria) */
+  uint32_t opts = 1u;
   kernel_proc_copyin(pid, &opts, CAVE_STATE + 0x24, 4);
-  fprintf(g_log, "HDR experimental: %s (hdr_mode no config)\n", opts ? "ligado" : "desligado");
+  fprintf(g_log, "HDR: 3o buffer tambem em HDR (sempre; hdr_mode do config ignorado)\n");
   int r1 = write_code(pid, CAVE_ADDR, CAVE_CODE, sizeof CAVE_CODE);
   int r2 = write_code(pid, CAVE_HOOK, CAVE_CALL, 5);
   uint8_t c1[16], c2[5]; kernel_proc_copyout(pid, CAVE_ADDR, c1, 16); kernel_proc_copyout(pid, CAVE_HOOK, c2, 5);
@@ -237,8 +234,9 @@ static void apply_fix_group(pid_t pid, const struct fix_site *s, int n, const ch
 }
 int main(void) {
   mkdir("/data/lpz", 0777);
-  g_log = fopen("/data/lpz/boot3.txt", "w"); if (!g_log) return 1;
+  g_log = fopen("/data/lpz/LPZ_LOG.txt", "a"); if (!g_log) return 1;   /* (0036) um log so */
   setvbuf(g_log, NULL, _IONBF, 0);
+  fprintf(g_log, "----- boot3 (correcoes na abertura do jogo) -----\n");
   fprintf(g_log, "lpz framegen boot3: esperando o jogo abrir\n");
   if (find_game() > 0) { fprintf(g_log, "o jogo ja esta aberto: feche e rode de novo\n"); fclose(g_log); notify("LPZ Framegen: close the game and run again"); return 1; }
 #ifndef WAIT_FOREVER

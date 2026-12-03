@@ -41,7 +41,7 @@ static intptr_t sym(pid_t pid, const char *lib, const char *name) {
 #include <netinet/in.h>
 #include <arpa/inet.h>
 static FILE *g_log;
-static void logf2(const char *msg) { if (g_log) { fprintf(g_log, "%s\n", msg); fflush(g_log); } }
+static void logf2(const char *msg) { if (g_log) { fprintf(g_log, "[launcher] %s\n", msg); fflush(g_log); } }
 /* os dois payloads embutidos (caminhos passados pelo build: -DBOOT3_ELF / -DMIHAWK_ELF) */
 #define STR2(x) #x
 #define STR(x) STR2(x)
@@ -154,8 +154,19 @@ int main(void) {
   mkdir("/data/lpz", 0777);
   /* (0002) antes de abrir o log: o auto.txt e do launcher que ja esta rodando */
   if (another_launcher()) { notify("LPZ Framegen: already running - restart the console to load a different version"); return 1; }
-  remove("/data/lpz/auto_prev.txt"); rename("/data/lpz/auto.txt", "/data/lpz/auto_prev.txt");   /* (0010) guarda o anterior */
-  g_log = fopen("/data/lpz/auto.txt", "w");
+  /* (0036) um log so: launcher, boot3 e frame gen escrevem em /data/lpz/LPZ_LOG.txt (cada um abre em "a", sem buffer, uma
+   * linha por escrita). O da carga anterior vira LPZ_LOG_prev.txt (depois de um kernel panic o crash fica nele). Os arquivos
+   * antigos separados saem, para ninguem mandar um log velho. */
+  remove("/data/lpz/LPZ_LOG_prev.txt"); rename("/data/lpz/LPZ_LOG.txt", "/data/lpz/LPZ_LOG_prev.txt");
+  { static const char *const old[] = {"/data/lpz/auto.txt", "/data/lpz/auto_prev.txt", "/data/lpz/boot3.txt",
+                                      "/data/lpz/mihawk.txt", "/data/lpz/mihawk_prev.txt"};
+    for (size_t i = 0; i < sizeof old / sizeof *old; i++) remove(old[i]); }
+  g_log = fopen("/data/lpz/LPZ_LOG.txt", "w");
+  if (g_log) { uint32_t fw = kernel_get_fw_version(); char id[16] = "-";
+    FILE *fi = fopen("/data/lpz/id.txt", "r"); if (fi) { if (fgets(id, sizeof id, fi)) id[strcspn(id, "\r\n")] = 0; fclose(fi); }
+    setvbuf(g_log, NULL, _IONBF, 0);
+    fprintf(g_log, "===== LPZ Framegen " LPZ_VERSION " | fw %x.%02x | ID %s | launcher, boot3 e frame gen neste arquivo =====\n",
+            (fw >> 24) & 0xff, (fw >> 16) & 0xff, id); }
   logf2("lpz framegen auto: residente");
   logf2("passo 1: limpeza de atualizacao");
   upgrade_clean();
@@ -177,7 +188,11 @@ int main(void) {
   logf2("passo 7: entrando no ciclo do jogo");
   remove("/data/lpz/boot3_quieto");   /* (0035) a 1a espera avisa ("ready"); as seguintes nao */
   for (int ciclo = 1; ; ciclo++) {
-    char line[160];
+    char line[200];
+    /* (0036) o log nao cresce para sempre: passou de 2 MB, vira LPZ_LOG_prev.txt (nada mais esta escrevendo agora) */
+    if (g_log && ftell(g_log) > 2 * 1024 * 1024) { fclose(g_log); remove("/data/lpz/LPZ_LOG_prev.txt");
+      rename("/data/lpz/LPZ_LOG.txt", "/data/lpz/LPZ_LOG_prev.txt"); g_log = fopen("/data/lpz/LPZ_LOG.txt", "w");
+      if (g_log) setvbuf(g_log, NULL, _IONBF, 0); logf2("log anterior passou de 2 MB: agora em LPZ_LOG_prev.txt"); }
     /* 1. sem jogo: dispara o boot3 (ele espera o jogo para sempre) */
     while (find_game() > 0) idle(2);              /* (se ligou com o jogo aberto, espera ele fechar) */
     if (ciclo > 1) {   /* (0035) o jogo acabou de fechar: o sistema ainda esta desmontando ele. Nada de payload novo nem
@@ -200,8 +215,8 @@ int main(void) {
     int ok = 0;
     /* rede de seguranca: o boot3 congela o jogo (SIGSTOP) para aplicar as correcoes; se ele cair no meio, o jogo
      * ficaria parado para sempre. Nos primeiros 30 s, manda SIGCONT a cada segundo (sem efeito se ja esta rodando). */
-    int hdr = 0;
-    for (int t = 0; t < 600 && find_game() == pid && !game_leaving(pid); t++) {   /* (0008) */
+    int hdr = 0, waited = 0;
+    for (int t = 0; t < 600 && find_game() == pid && !game_leaving(pid); t++, waited = t) {   /* (0008) */
       if (t >= 3 && t < 30) kill(pid, SIGCONT);
       uint32_t st = third_buffer_state(pid);
       if (st == 2) { ok = 1; break; }
@@ -209,8 +224,20 @@ int main(void) {
       idle(1);
     }
     snprintf(line, sizeof line, "ciclo %d: jogo pid=%d 3o buffer=%d hdr=%d", ciclo, pid, ok, hdr); logf2(line);
+    if (!ok) {   /* (0036) o motivo por extenso, com o registro da rotina do 3o buffer */
+      uint32_t g[10] = {0}; if (find_game() == pid) kernel_proc_copyout(pid, BASE + 0xE7C6F80, g, sizeof g);
+      snprintf(line, sizeof line, "ciclo %d: registro do 3o buffer: estado=%u indice=%u rc_alloc=%d rc_map=%d count=%u opcoes=%u (esperou %d s)",
+               ciclo, g[0], g[1], (int)g[6], (int)g[7], g[8], g[9], waited); logf2(line);
+      const char *why = hdr ? "jogo em HDR e a rotina sem o modo HDR (boot3 antigo?)"
+                      : find_game() != pid || game_leaving(pid) ? "o jogo fechou antes de registrar os buffers de tela"
+                      : g[0] == 0 ? "a rotina do 3o buffer nao rodou (o boot3 nao pegou a abertura: veja as linhas do boot3 acima)"
+                      : g[0] == 1 ? "a rotina rodou mas o buffer nao foi criado (veja rc_alloc/rc_map)"
+                      : g[0] > 3 ? "outra ferramenta escreveu na memoria do LPZ (mod menu ou patch)"
+                      : "10 min sem o 3o buffer";
+      snprintf(line, sizeof line, "ciclo %d: frame gen NAO iniciada: %s", ciclo, why); logf2(line);
+    }
     if (hdr) {
-      notify("LPZ Framegen: off because HDR is on and HDR mode is Off. Turn HDR off in the PS5 settings, or set hdr_mode=1 in /data/lpz/config.txt");
+      notify("LPZ Framegen: frame generation not started (HDR). Send /data/lpz/LPZ_LOG.txt");
     } else if (ok) {
       idle(8);                                     /* deixa a abertura assentar */
       if (find_game() == pid) {
@@ -219,7 +246,7 @@ int main(void) {
         snprintf(line, sizeof line, "ciclo %d: frame gen disparada rc=%d", ciclo, r); logf2(line);
       }
     } else {
-      notify("LPZ Framegen: third buffer missing, frame generation not started");
+      if (find_game() == pid && !game_leaving(pid)) notify("LPZ Framegen: frame generation not started. Send /data/lpz/LPZ_LOG.txt");
     }
     /* 3. espera o jogo fechar */
     while (find_game() == pid) idle(2);

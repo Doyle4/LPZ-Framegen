@@ -2,7 +2,7 @@
  * MODE=1 (foto): roda a rede uma vez e salva em /data/lpz/mh/ as entradas (960x540), o quadro
  *                gerado (1920x1080) e o fluxo/mascara do ultimo bloco, para comparar com o PC.
  * MODE=2 (ao vivo): frame gen na tela por DUR segundos.
- * Log: /data/lpz/mihawk.txt */
+ * Log: /data/lpz/LPZ_LOG.txt (0036: o mesmo do launcher e do boot3) */
 #include <signal.h>
 #include <sys/types.h>
 #include <sys/sysctl.h>
@@ -141,8 +141,9 @@ static struct { int hz, pauses, pad_rc, rate_rc, enforced, prev_end; } g_diag = 
 static unsigned send_report(FILE *f, const struct mh_state *st) {
   if (!g_network) { fprintf(f, "report: desligado (network=0 no config)\n"); return 0; }   /* (0012) */
   if (!LPZ_HAS_REPORT) { fprintf(f, "report: esta build nao envia (sem report_topic.h)\n"); return 0; }
-  FILE *lf = fopen("/data/lpz/mihawk.txt", "rb");   /* o log desta sessao */
+  FILE *lf = fopen("/data/lpz/LPZ_LOG.txt", "rb");   /* (0036) o log unico desta carga (launcher + boot3 + frame gen) */
   if (!lf) { fprintf(f, "report: sem log\n"); return 0; }
+  { fseek(lf, 0, SEEK_END); long ls = ftell(lf); fseek(lf, ls > 130000 ? ls - 130000 : 0, SEEK_SET); }   /* so o fim, se grande */
   static char body[200000]; uint32_t fw0 = kernel_get_fw_version();
   size_t n = (size_t)snprintf(body, 2048, "resumo: " LPZ_VERSION " fw %x.%02x ID %s | tela %d Hz | hdr %d | jogo pediu 30 Hz %u (segurados %u) | voltou a 30 Hz %d"
       " | pausas (repouso) %d | gancho controle %d taxa %d | outro mod mexeu %d | gerados %lu chamadas %lu | piso segurou %u ms | sessao anterior %s\n\n",
@@ -151,8 +152,8 @@ static unsigned send_report(FILE *f, const struct mh_state *st) {
       g_diag.prev_end < 0 ? "-" : g_diag.prev_end ? "normal" : "no meio");
   if (n >= 2048) n = 2047;
   n += fread(body + n, 1, sizeof body - n, lf); fclose(lf);
-  { FILE *pf = fopen("/data/lpz/mihawk_prev.txt", "rb");   /* (0010) a sessao anterior junto: o crash fica nela */
-    if (pf) { static const char sep[] = "\n\n===== sessao anterior (mihawk_prev.txt), ultimos 60 KB =====\n";
+  { FILE *pf = fopen("/data/lpz/LPZ_LOG_prev.txt", "rb");   /* (0010) a sessao anterior junto: o crash fica nela */
+    if (pf) { static const char sep[] = "\n\n===== carga anterior (LPZ_LOG_prev.txt), ultimos 60 KB =====\n";
       fseek(pf, 0, SEEK_END); long ps = ftell(pf); fseek(pf, ps > 60000 ? ps - 60000 : 0, SEEK_SET);
       if (n + sizeof sep < sizeof body) { memcpy(body + n, sep, sizeof sep - 1); n += sizeof sep - 1; n += fread(body + n, 1, sizeof body - n, pf); }
       fclose(pf); } }
@@ -963,15 +964,20 @@ int main(void) {
   /* (0010) o log da sessao anterior fica em mihawk_prev.txt: depois de um kernel panic o console reinicia, o LPZ carrega
    * de novo e antes apagava justamente o log do crash. O fim dele diz se a sessao terminou normal */
   int prev_end = -1;   /* -1 sem log anterior, 0 terminou no meio, 1 terminou normal */
-  { FILE *o = fopen("/data/lpz/mihawk.txt", "rb");
+  /* (0036) um log so: o launcher ja abriu o LPZ_LOG.txt desta carga (e guardou o anterior em LPZ_LOG_prev.txt); aqui so
+   * acrescenta. Rodando sem o launcher, o arquivo pode crescer: passou de 4 MB, vira o _prev */
+  { FILE *o = fopen("/data/lpz/LPZ_LOG.txt", "rb"); long cur = 0;
+    if (o) { fseek(o, 0, SEEK_END); cur = ftell(o); fclose(o); }
+    if (cur > 4 * 1024 * 1024) { remove("/data/lpz/LPZ_LOG_prev.txt"); rename("/data/lpz/LPZ_LOG.txt", "/data/lpz/LPZ_LOG_prev.txt"); } }
+  { FILE *o = fopen("/data/lpz/LPZ_LOG_prev.txt", "rb");
     if (o) { char tail[1024]; fseek(o, 0, SEEK_END); long sz = ftell(o); fseek(o, sz > 1000 ? sz - 1000 : 0, SEEK_SET);
       size_t n = fread(tail, 1, 1000, o); tail[n] = 0; fclose(o);
-      prev_end = (strstr(tail, "jogo fechou") || strstr(tail, "jogo fechando") || strstr(tail, "devolvido")) ? 1 : 0;
-      remove("/data/lpz/mihawk_prev.txt"); rename("/data/lpz/mihawk.txt", "/data/lpz/mihawk_prev.txt"); } }
-  FILE *f = fopen("/data/lpz/mihawk.txt", "w"); if (!f) return 1;
+      prev_end = (strstr(tail, "jogo fechou") || strstr(tail, "jogo fechando") || strstr(tail, "devolvido")) ? 1 : 0; } }
+  FILE *f = fopen("/data/lpz/LPZ_LOG.txt", "a"); if (!f) return 1;
   setvbuf(f, NULL, _IONBF, 0);
+  fprintf(f, "----- frame gen (MihawkGen) -----\n");
   g_diag.prev_end = prev_end;   /* (0011) */
-  if (prev_end >= 0) fprintf(f, "sessao anterior: %s (log em mihawk_prev.txt)\n", prev_end ? "terminou normal" : "terminou no meio (queda, kernel panic, repouso ou console desligado)");
+  if (prev_end >= 0) fprintf(f, "carga anterior: %s (log em LPZ_LOG_prev.txt)\n", prev_end ? "terminou normal" : "terminou no meio (queda, kernel panic, repouso ou console desligado)");
 #ifdef NO_LSFG
   { char why[96]; g_has_lsfg = lp_pack_load("/data/lpz/lossless.pack", why, sizeof why); snprintf(g_pack_msg, sizeof g_pack_msg, "%s", why); }   /* Lossless do proprio jogador */
 #endif
