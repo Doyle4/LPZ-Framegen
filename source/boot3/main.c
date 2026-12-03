@@ -296,10 +296,15 @@ int main(void) {
     else fprintf(g_log, "vignette: como o jogo vem (no_vignette=0)\n");
     if (read_native_gfx()) fprintf(g_log, "graficos: como o jogo vem (gfx_leve=1 no config liga sombras e volumetricos leves)\n");
     else apply_fix_group(pid, GFX_FIX, 3, "graficos (sombras, volumetricos)");
-    int pct = read_res_pct(); build_res_fix(pct);
-    if (vi_on("1080p")) fprintf(g_log, "resolucao interna: o VI-Patch cuida (1080p): LPZ nao aplica\n");   /* (0038) */
-    else { fprintf(g_log, "resolucao interna: %d%%\n", pct);
-      apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)"); }
+    int pct = read_res_pct();
+    /* (0046) "1080p" no VI-Patch: antes o LPZ deixava a resolucao com ele, mas o jogo seguia em 2560x1440 (o padrao, 1440p)
+     * e a frame gen recusava ("texturas fora do previsto"; PS5 comum, fw 11.00). O LPZ tem prioridade (usuario, 03/12): aplica
+     * a resolucao dele (60% padrao) mesmo com o 1080p ligado; se o VI-Patch ja tiver mexido no mesmo ponto, apply_fix_group
+     * ve os bytes diferentes e nao escreve (fica no log). */
+    if (vi_on("1080p")) fprintf(g_log, "resolucao interna: %d%% (VI-Patch com 1080p ligado: o LPZ tem prioridade)\n", pct);
+    else fprintf(g_log, "resolucao interna: %d%%\n", pct);
+    build_res_fix(pct);
+    apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)");
     if (frozen) kill(pid, SIGCONT); }
   fclose(g_log);
   if (r == 1) notify("LPZ: game detected. 60 FPS turns on by itself after loading - just play");   /* (0042) */
