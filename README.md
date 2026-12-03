@@ -15,6 +15,14 @@ Built and tested against one title so far: **PPSA38500**. Two frame generators a
 
 On top of either one, **Guard** uses the game's own motion vectors and depth (in SDR) to fix what the generator gets wrong: the character's head and hair, subtitles copied by the generator, the dark band at the screen edge, and text that smears when it moves.
 
+## What's new in v1.3.3
+
+Bug fixes for v1.3.2. Just replace the elf. Your `lossless.pack` keeps working.
+
+1. **Text artifacts in SDR are gone.** The v1.3.2 subtitle change also copied the see-through backgrounds behind on-screen text from the real frame, which left blocky smears around text when the camera moved (HDR was not affected). Guard is back to the v1.3.1 version, which many players used without this problem. Subtitles can shimmer slightly again, as in v1.3.1; a better fix comes after testing.
+2. **Frame generation starts with VI-Patch's 1080p option on.** LPZ used to leave the resolution to VI-Patch when its config (`/data/vi-patch/vipatch.txt`) had `1080p=1`, even when VI-Patch was not running. The game then stayed at its default resolution and frame generation refused to start. LPZ now always applies its own resolution (60% by default). If it still cannot, the notification says to set `1080p=0` in that file.
+3. **Clearer 120 Hz notice.** VI-Patch ships with its "120 Hz" option on, which keeps the display at 120 Hz even when 120 Hz is off in the PS5 settings. When that option is on, the notification now says to turn it off in VI-Patch.
+
 ## What's new in v1.3.2
 
 Bug fixes for v1.3.1. Just replace the elf. Your `lossless.pack` keeps working.
@@ -22,7 +30,7 @@ Bug fixes for v1.3.1. Just replace the elf. Your `lossless.pack` keeps working.
 1. **Works together with VI-Patch.** LPZ's code and data no longer use the same free memory as VI-Patch options (Freecam, Gyro aim, No clothing and others): they now live at the end of a game section that nothing else uses (method from Kuri - LPZ). Where both do the same thing (weather fix, no vignette, 1080p), LPZ leaves it to VI-Patch. If a VI-Patch option still needs LPZ's memory, LPZ stays off and the notification names the option.
 2. **Works with the Arabic / Persian translation patches** (same memory change).
 3. **HDR is no longer experimental.** In HDR the third buffer uses the right memory type (the freeze some testers saw when closing the game in HDR), and LPZ waits for the game's display to settle before starting. If the game changes its display mode mid-session, frame generation pauses safely until you restart the game.
-4. **Subtitles no longer shake or double.** The whole subtitle, outline included, now comes from the real frame.
+4. **Subtitles no longer shake or double.** The whole subtitle, outline included, now comes from the real frame. (Undone in v1.3.3: it caused text artifacts in SDR.)
 5. **Clearer notifications.** Short messages that say what is going on: "ready - open the game", "game detected, 60 FPS turns on by itself after loading", "60 FPS ON". When something stops it, the notification says why and that the game keeps running at 30 FPS. No more "MihawkGen OFF" when you just close the game.
 6. **One log file**, `/data/lpz/LPZ_LOG.txt`, with the reason when frame generation does not start. "Report a problem" sends it.
 7. **Second video output:** LPZ no longer replaces its first buffer.
@@ -210,7 +218,7 @@ Nothing to set up: if HDR is on in the PS5 settings, LPZ just works in HDR (10-b
 ## Known issues
 
 - **The menu does not open** for some players (remapped controller buttons, some firmwares). Try **L3 + R3 + Right**, or use the browser menu at `http://<PS5 IP>:7979`.
-- **Other game patches:** since v1.3.2 LPZ works together with VI-Patch and the translation patches. Patches that change resolution, FPS or motion blur can still conflict: turn those options off in the other patch. If a VI-Patch option needs the same memory, LPZ stays off and tells you which option to turn off.
+- **Other game patches:** since v1.3.2 LPZ works together with VI-Patch and the translation patches. Patches that change resolution, FPS or motion blur can still conflict: turn those options off in the other patch (VI-Patch keeps its settings in `/data/vi-patch/vipatch.txt`, even when it is not running). If a VI-Patch option needs the same memory, LPZ stays off and tells you which option to turn off.
 - **50% resolution** shows visual glitches.
 - **MihawkGen and the big map:** the map can look rough while it scrolls (its motion estimation misses there). Lossless handles it.
 - **Hair** can still look a little soft in motion; the game gives no motion vectors for it.
@@ -247,11 +255,17 @@ Settings are saved in `/data/lpz/config.txt`. Logs are in `/data/lpz/*.txt`.
 | Character flicker in Performance | v1.2.1 |
 | Working together with VI-Patch (Freecam, No clothing, Gyro aim) | v1.3.2 |
 | Arabic / Persian translation patches | v1.3.2 |
-| Subtitles shaking or doubling | v1.3.2 |
+| Subtitles shaking or doubling | v1.3.2; undone in v1.3.3 (text artifacts in SDR), better fix after testing |
 | Confusing notifications | v1.3.2 |
+| Text artifacts in SDR after v1.3.2 | v1.3.3 |
+| Frame generation not starting with VI-Patch 1080p on | v1.3.3 |
+| "Your PS5 outputs 120 Hz" with 120 Hz off | v1.3.3: the notice names VI-Patch's 120 Hz option |
 | Firmware 9.60 | Investigating |
 
 ## Changelog
+
+**v1.3.3**
+- See [What's new in v1.3.3](#whats-new-in-v133).
 
 **v1.3.2**
 - See [What's new in v1.3.2](#whats-new-in-v132).
