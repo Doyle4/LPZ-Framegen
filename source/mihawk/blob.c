@@ -155,6 +155,11 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
   s->calls++;
   if (s->magic == MH_MAGIC) { s->game_flip_mode = mode; if (s->force_vsync && (mode == 2 || mode == 3 || mode == 6)) mode = 1; }   /* sem rasgo: troca so no vsync */
   if (s->magic == MH_MAGIC) {
+    if (s->stage == 5 && !s->req_stop && s->disp_buf0 &&                 /* (0039) a tela do jogo mudou: para, sem volta */
+        (*(volatile uint64_t *)(0x400000ULL + 0xE3BEE20) != s->disp_buf0 ||
+         *(volatile uint64_t *)(0x400000ULL + 0xE3BEE40) != s->disp_buf1 ||
+         *(volatile uint32_t *)(0x400000ULL + 0xE3BDD40) != s->disp_reset ||
+         *(volatile uint8_t *)MH_FMT_ADDR != s->disp_fmt)) { s->disp_trip = 1; s->req_stop = 1; }
     if (s->stage == 0) mh_setup(s);
     else if (s->stage == 3 && s->copy_seq != s->copy_done) mh_copy(s);
     else if (s->stage == 5 && !s->req_stop) {

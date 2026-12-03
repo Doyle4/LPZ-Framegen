@@ -10,7 +10,10 @@ o atributo do registro e o do proprio jogo, entao o buffer sai em 2:10:10:10 com
 entrada, +0x40..0x5f a entrada original. O jogo tem uma tabela de 6 buffers (0xE3BEE20): os da tela principal e, logo depois
 (a partir do indice count), os da 2a saida de video (sceVideoOutOpen tipo 1, registrada em 0x851e1c8 logo depois da principal).
 O 3o buffer vai em tabela[count], que com a 2a saida ligada ja e o 1o buffer dela: as duas saidas registravam o NOSSO buffer.
-Agora a rotina chama o registro ela mesma e devolve a entrada original antes da 2a saida registrar. Monta com o clang (sintaxe Intel); enderecos absolutos (eboot em 0x400000)."""
+Agora a rotina chama o registro ela mesma e devolve a entrada original antes da 2a saida registrar.
+(0039) +0x60 tipo da memoria do 3o buffer: 11 em SDR, 12 em HDR (formato 24). O tipo 12 e o que o gk-lzp-lsfg
+(github.com/gangouskhan/gk-lzp-lsfg) e o ps5-mvfg usam para buffer de tela HDR extra; o 11 com os buffers de 10 bits
+foi o caso que travou o console ao fechar o jogo em HDR. Monta com o clang (sintaxe Intel); enderecos absolutos (eboot em 0x400000)."""
 import os, subprocess, tempfile
 B = 0x400000
 # (0038) a rotina nao tem mais endereco fixo: vive no fim do .eh_frame do juego (shared/ehcave.h, ideia do Kuri - LPZ),
@@ -52,7 +55,15 @@ xor edi, edi
 mov rsi, rax
 mov edx, 0x2000000
 mov ecx, 0x200000
+movabs r8, {FMT:#x}
+movzx r8d, byte ptr [r8]
+cmp r8d, 24
 mov r8d, 11
+jne 2f
+mov r8d, 12
+2:
+movabs r9, {STATE:#x}
+mov dword ptr [r9 + 0x60], r8d
 lea r9, [rsp]
 movabs rax, {ALLOC:#x}
 call rax

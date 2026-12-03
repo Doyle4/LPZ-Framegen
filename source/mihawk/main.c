@@ -500,6 +500,30 @@ static void trip_report(FILE *f, int t, struct mh_state *s) {
   g_trf_lines = 0;
   g_tr_n = g_tr_bad = 0;
 }
+/* (0039) tela do jogo: buffers 0 e 1 da tabela, formato (24 HDR / 28 SDR), aviso de reset e estado da rotina do 3o buffer */
+struct disp_id { uint64_t b0, b1; uint32_t reset, cave; uint8_t fmt; };
+static int disp_read(pid_t pid, struct disp_id *d) {
+  memset(d, 0, sizeof *d);
+  return !kernel_proc_copyout(pid, BASE + 0xE3BEE20, &d->b0, 8) && !kernel_proc_copyout(pid, BASE + 0xE3BEE40, &d->b1, 8) &&
+         !kernel_proc_copyout(pid, BASE + 0xE3BDD40, &d->reset, 4) && !kernel_proc_copyout(pid, BASE + 0xE7C6F80, &d->cave, 4) &&
+         !kernel_proc_copyout(pid, MH_FMT_ADDR, &d->fmt, 1);
+}
+/* (0039) ideia do gk-lzp-lsfg: na abertura o jogo pode trocar SDR/HDR e refazer os buffers de tela algumas vezes. So segue
+ * quando ficou 8 s igual (buffers, formato, sem reset, 3o buffer pronto). Em 2 min sem firmar segue como antes */
+static void disp_settle(pid_t pid, FILE *f) {
+  struct disp_id a, b; int tries = 0; time_t t0 = time(NULL);
+  while (time(NULL) - t0 < 120 && find_game() == pid) {
+    int ok = disp_read(pid, &a) && a.b0 && a.b1 && !a.reset && a.cave == 2 && (a.fmt == 24 || a.fmt == 28);
+    for (int i = 0; ok && i < 32; i++) { usleep(250000);
+      ok = find_game() == pid && disp_read(pid, &b) && !memcmp(&a, &b, sizeof a); }
+    tries++;
+    if (ok) { fprintf(f, "tela do jogo firme: formato %u (%s), 3o buffer pronto, %d tentativa(s), %ld s\n", a.fmt,
+                      a.fmt == 24 ? "HDR" : "SDR", tries, (long)(time(NULL) - t0)); return; }
+    sleep(1);
+  }
+  disp_read(pid, &a);
+  fprintf(f, "tela do jogo nao firmou em 2 min (formato %u, reset %u, 3o buffer %u): seguindo assim mesmo\n", a.fmt, a.reset, a.cave);
+}
 /* publica no estado do jogo as listas (slots) e liga (stage 5) */
 static void pipe_publish(pid_t pid, struct mh_state *s) {
 #define PUB(field) kernel_proc_copyin(pid, &s->field, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, field), sizeof s->field)
@@ -508,6 +532,9 @@ static void pipe_publish(pid_t pid, struct mh_state *s) {
   PUB(off_dbl); PUB(dbl_words); PUB(dbl_ov); PUB(gen_idx2); PUB(dbl_ticks); PUB(dbl_pend_max); PUB(dbl_on);
   uint32_t z = 0; kernel_proc_copyin(pid, &z, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, hist), 4);
   apply_live(pid); ui_push(pid);
+  { struct disp_id d; if (disp_read(pid, &d) && d.b0 && d.b1) {   /* (0039) a rotina confere isto a cada quadro */
+      s->disp_buf1 = d.b1; s->disp_reset = d.reset; s->disp_fmt = d.fmt; s->disp_buf0 = d.b0;
+      PUB(disp_buf1); PUB(disp_reset); PUB(disp_fmt); PUB(disp_buf0); } }
   int32_t st = 5; kernel_proc_copyin(pid, &st, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, stage), 4);
 #undef PUB
 }
@@ -943,6 +970,8 @@ static void enforce_needs(pid_t pid, FILE *f, uint64_t calls) {
 static int pipe_switch(pid_t pid, FILE *f, struct mh_state *s, uint32_t kind) {
 #define SETF(field, val) do { __typeof__(s->field) _v = (val); kernel_proc_copyin(pid, &_v, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, field), sizeof _v); } while (0)
   fprintf(f, "troca de modo -> %s %d%%\n", kind ? "LSFG" : "MihawkGen", kind ? LP_PIPES[kind - 1]->flow_pct : 0);
+  { uint32_t tr = 0; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, disp_trip), &tr, 4);
+    if (tr) { fprintf(f, "  recusada: a tela do jogo mudou, a frame gen so volta quando o jogo reabrir (0039)\n"); return 0; } }
   SETF(req_stop, 1);
   int i;
   for (i = 0; i < 60; i++) { usleep(100000); kernel_proc_copyout(pid, MH_STATE_ADDR, s, sizeof *s); if (s->stage == 9 || s->stage < 0) break; }
@@ -1025,11 +1054,14 @@ int main(void) {
   s.fn_usleep = sym(pid, "libkernel.sprx", "sceKernelUsleep");
   s.fila_max = g_set.fila; s.fg_on = g_set.fg;
   s.mask_c1 = COMBOS[g_set.c_menu].mask; s.mask_c2 = COMBOS[g_set.c_fg].mask;
+  disp_settle(pid, f);   /* (0039) */
   for (int i = 0; i < 2; i++) g_game[i] = kernel_proc_getlong(pid, BASE + 0xE3BEE20 + i * 32);
   uint32_t gst[10]; kernel_proc_copyout(pid, BASE + 0xE7C6F80, gst, sizeof gst);
   g_gen = *(uint64_t *)&gst[2]; s.gen_idx = (int32_t)gst[1];
   fprintf(f, "3o buffer: estado=%u indice=%u va=%#lx; buffers nossos=%u (4o: indice %u, va %#lx)\n", gst[0], gst[1], g_gen,
           gst[9], gst[9] == 2 ? gst[1] + 1 : 0, gst[9] == 2 ? g_gen + 0x2000000 : 0);
+  { uint32_t mt = 0; kernel_proc_copyout(pid, BASE + 0xE7C6F80 + 0x60, &mt, 4);   /* (0039) */
+    fprintf(f, "3o buffer: memoria tipo %u%s\n", mt, mt == 12 ? " (HDR)" : mt == 11 ? " (SDR)" : " (rotina antiga)"); }
   { uint32_t ax[2] = {0}; kernel_proc_copyout(pid, BASE + 0xE7C6F80 + 0x28, ax, sizeof ax);   /* (0037) */
     fprintf(f, "2a saida de video do jogo: %s; entrada dela na tabela: %s\n", ax[1] ? "LIGADA" : "desligada",
             ax[0] == 2 ? "devolvida" : ax[0] == 1 ? "guardada, NAO devolvida" : "rotina antiga (sem 0037)"); }
@@ -1169,8 +1201,12 @@ int main(void) {
     uint64_t lc = 0, lg = 0;
 #ifdef AUTO
     /* modo automatico: ligada ate o jogo fechar (o jogo fechando libera tudo sozinho) */
-    int t_switch = 0, t_vg_on = 0; uint64_t gen_switch = 0;
+    int t_switch = 0, t_vg_on = 0, trip_told = 0; uint64_t gen_switch = 0;
     for (int t = 0; ; t++) {
+      if (!trip_told && g_gone_pid != pid && !g_game_paused) {   /* (0039) */
+        uint32_t tr = 0; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, disp_trip), &tr, 4);
+        if (tr) { trip_told = 1; fprintf(f, "t=%d a tela do jogo mudou (buffers/HDR-SDR/reset): frame gen parada ate o jogo reabrir\n", t); fflush(f);
+          notify("LPZ Framegen: the game changed its display mode. Frame generation paused until you restart the game"); } }
       if (g_web < 0 && t % 2 == 0) web_open();       /* (o launcher solta a porta ao disparar o injetor) */
       for (int q = 0; q < 100; q++) {                /* controle: 100 leituras por segundo */
         if (g_web >= 0) web_poll(10); else usleep(10000);   /* espera atendendo a pagina */

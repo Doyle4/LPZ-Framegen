@@ -10,7 +10,7 @@ llvm-objcopy -O binary blob.elf blob.bin
 llvm-nm blob.elf | awk '$3=="mh_pad"{print "#define BLOB_PAD_OFF (0x" $1 ")"} $3=="mh_rate"{print "#define BLOB_RATE_OFF (0x" $1 ")"}' > blob_off.h
 grep -q BLOB_PAD_OFF blob_off.h
 grep -q BLOB_RATE_OFF blob_off.h
-python -I -c "b=open('blob.bin','rb').read();assert len(b)<=0x1600,len(b);open('blob_bin.h','w',newline='\n').write('static const unsigned char BLOB[%d] = {%s};\n'%(len(b),','.join(str(x) for x in b)))"
+python -I -c "b=open('blob.bin','rb').read();assert len(b)<=0x1700,len(b);open('blob_bin.h','w',newline='\n').write('static const unsigned char BLOB[%d] = {%s};\n'%(len(b),','.join(str(x) for x in b)))"
 for M in 1 2; do
 clang --sysroot="$S" -target x86_64-sie-ps5 -isysroot "$S" -isystem "$S/target/include" -L "$S/target/lib" -L "$S/target/user/homebrew/lib" -fno-stack-protector -fno-plt -femulated-tls -Wall -O2 -DMODE=$M -o menoli_mihawk_m$M.elf main.c weights.c -lc -lkernel_web -lSceLibcInternal -lSceNet -lSceNotification
 done

@@ -24,8 +24,8 @@
 #define EH_CAVE3_OFF   0x0000u         /* rutina del 3er buffer: hasta 0x200 B */
 #define EH_CAVE3_MAX   0x0200u
 #define EH_BLOB_OFF    0x0200u         /* blob de mihawk: hasta 0x1600 B */
-#define EH_BLOB_MAX    0x1600u
-#define EH_F120_OFF    0x1800u         /* wrapper de sceVideoOutOpen (negociacion 120 Hz, 111 B): hasta 0x80 B */
+#define EH_BLOB_MAX    0x1700u         /* (0039 LPZ) ate o fim da area: o LPZ nao usa o espaco do wrapper de 120 Hz do Kuri */
+#define EH_F120_OFF    0x1800u         /* (Kuri) wrapper de sceVideoOutOpen 120 Hz: NAO usado no LPZ (o blob pode ocupar este espaco) */
 #define EH_F120_MAX    0x0080u
 #define EH_TAIL_KEEP   0x40u           /* se respeta el terminador y el ultimo trozo del .eh_frame */
 #define EH_MIN_SIZE    0x10000u
