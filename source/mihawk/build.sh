@@ -4,10 +4,10 @@ S="${PS5_PAYLOAD_SDK:?set PS5_PAYLOAD_SDK to your ps5-payload-sdk folder}"
 export PATH="$S/win:$PATH"
 python -I mkpipe.py
 python -I -c "b=open('../menu/font.bin','rb').read();open('font_bin.h','w',newline='').write('#define FONT_LEN %d\nstatic const unsigned char FONT[%d] = {%s};\n'%(len(b),len(b),','.join(str(x) for x in b)))"
-clang -target x86_64-unknown-none -ffreestanding -fno-pic -fno-pie -mno-red-zone -fno-stack-protector -fno-builtin -mgeneral-regs-only -fno-jump-tables -O2 -Wall -c blob.c -o blob.o
+clang -target x86_64-unknown-none -ffreestanding -fPIE -mno-red-zone -fno-stack-protector -fno-builtin -mgeneral-regs-only -fno-jump-tables -O2 -Wall -c blob.c -o blob.o
 ld.lld -T blob.ld -o blob.elf blob.o 2>/dev/null
 llvm-objcopy -O binary blob.elf blob.bin
-llvm-nm blob.elf | awk '$3=="mh_pad"{print "#define BLOB_PAD_OFF (0x" $1 " - 0x936A600)"} $3=="mh_rate"{print "#define BLOB_RATE_OFF (0x" $1 " - 0x936A600)"}' > blob_off.h
+llvm-nm blob.elf | awk '$3=="mh_pad"{print "#define BLOB_PAD_OFF (0x" $1 ")"} $3=="mh_rate"{print "#define BLOB_RATE_OFF (0x" $1 ")"}' > blob_off.h
 grep -q BLOB_PAD_OFF blob_off.h
 grep -q BLOB_RATE_OFF blob_off.h
 python -I -c "b=open('blob.bin','rb').read();assert len(b)<=0x1600,len(b);open('blob_bin.h','w',newline='\n').write('static const unsigned char BLOB[%d] = {%s};\n'%(len(b),','.join(str(x) for x in b)))"

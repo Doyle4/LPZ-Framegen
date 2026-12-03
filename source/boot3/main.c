@@ -24,6 +24,9 @@
 #include "cave4.h"   /* versao Private: 3o e 4o buffer (quadro extra quando o jogo atrasa) */
 #else
 #include "cave.h"
+#include "../shared/vi_guard.h"   /* (0038) convivencia com o VI-Patch (do Kuri - LPZ): o VI-Patch tem prioridade */
+#include "../shared/ehcave.h"    /* (0038) a rotina do 3o buffer vive no fim do .eh_frame do jogo (do Kuri - LPZ) */
+static uint64_t g_cave_va;
 #endif
 typedef struct { uint32_t app_id; uint64_t u1; uint32_t app_type; char title_id[10]; char u2[0x3c]; } app_info_t;
 int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
@@ -117,6 +120,14 @@ static int try_patch(pid_t pid) {
     for (size_t i = 0; i < sizeof rec; i++) used |= rec[i];
     if (used) { fprintf(g_log, "registro do 3o buffer (%#llx) em uso por outro patch: nada aplicado\n", (unsigned long long)CAVE_STATE);
       notify("LPZ Framegen: another game patch uses the memory LPZ needs. Frame generation not started"); return -8; } }
+  { const char *vc = vi_hard_conflict();   /* (0038) uma opcao ligada do VI-Patch usa a mesma memoria: nao mexe em nada */
+    if (vc) { fprintf(g_log, "VI-Patch \"%s\" ligado: usa a mesma memoria do LPZ; nada aplicado (o VI-Patch tem prioridade)\n", vc);
+      notify("LPZ Framegen: a VI-Patch option you enabled uses the same memory. LPZ stays out (VI-Patch has priority)"); return -9; } }
+  { uint64_t ehb = eh_cave_base(pid, g_log);   /* (0038) fora das cavernas de .text/bss do VI-Patch */
+    if (!ehb || eh_make_exec(pid, ehb, g_log)) { fprintf(g_log, "area de codigo no .eh_frame indisponivel: nada aplicado\n");
+      notify("LPZ Framegen: could not prepare the code area. Frame generation not started"); return -9; }
+    g_cave_va = ehb + EH_CAVE3_OFF; }
+  _Static_assert(sizeof CAVE_CODE <= EH_CAVE3_MAX, "rotina do 3o buffer grande demais");
   const uint64_t POOL_STOCK = 0x185c00000ULL, POOL_NEW = POOL_STOCK - POOL_CUT;
   for (int i = 0; i < 10; i++) {
     uint64_t v = 0; kernel_proc_copyout(pid, BASE + POOL_RVAS[i], &v, 8);
@@ -141,11 +152,14 @@ static int try_patch(pid_t pid) {
   uint32_t opts = 1u;
   kernel_proc_copyin(pid, &opts, CAVE_STATE + 0x24, 4);
   fprintf(g_log, "HDR: 3o buffer tambem em HDR (sempre; hdr_mode do config ignorado)\n");
-  int r1 = write_code(pid, CAVE_ADDR, CAVE_CODE, sizeof CAVE_CODE);
-  int r2 = write_code(pid, CAVE_HOOK, CAVE_CALL, 5);
-  uint8_t c1[16], c2[5]; kernel_proc_copyout(pid, CAVE_ADDR, c1, 16); kernel_proc_copyout(pid, CAVE_HOOK, c2, 5);
-  int ok = !memcmp(c1, CAVE_CODE, 16) && !memcmp(c2, CAVE_CALL, 5);
-  fprintf(g_log, "3o buffer: rotina rc=%d gancho rc=%d confere=%d\n", r1, r2, ok);
+  /* (0038) a rotina primeiro (conferida byte a byte, a area continua executavel); o gancho so se ela ficou certa */
+  int32_t crel = (int32_t)(g_cave_va - (CAVE_HOOK + 5));
+  uint8_t call[5] = {0xe8}; memcpy(call + 1, &crel, 4);
+  int r1 = eh_write(pid, g_cave_va, CAVE_CODE, sizeof CAVE_CODE);
+  int r2 = r1 ? -1 : write_code(pid, CAVE_HOOK, call, 5);
+  uint8_t c2[5]; kernel_proc_copyout(pid, CAVE_HOOK, c2, 5);
+  int ok = !r1 && !memcmp(c2, call, 5);
+  fprintf(g_log, "3o buffer: rotina %#llx rc=%d gancho rc=%d confere=%d\n", (unsigned long long)g_cave_va, r1, r2, ok);
   return ok ? 1 : -6;
 }
 /* Correcoes do jogo trazidas do FPS Unlocker (leomars32012-cyber) (PPSA38500 01.002.001), so as correcoes:
@@ -267,16 +281,19 @@ int main(void) {
 #ifdef LPZ_SKIP_INTRO
     apply_fix_group(pid, INTRO_FIX, 2, "pular a intro (build de teste)");
 #endif
-    if (read_weather_fix()) apply_fix_group(pid, WEATHER_FIX, 7, "weather_fix (clima)");
+    if (vi_on("Weather fix") || vi_on("Weather fix Classic")) fprintf(g_log, "weather_fix: o VI-Patch cuida (vipatch.txt): LPZ nao aplica\n");   /* (0038) */
+    else if (read_weather_fix()) apply_fix_group(pid, WEATHER_FIX, 7, "weather_fix (clima)");
     else fprintf(g_log, "weather_fix: desligada (weather_fix=0 no config)\n");
     apply_fix_group(pid, MB_FIX, 2, "motion blur");
-    if (read_no_vignette()) apply_fix_group(pid, VIG_FIX, 2, "vignette (bordas escuras)");
+    if (vi_on("No Vignette")) fprintf(g_log, "vignette: o VI-Patch cuida (No Vignette): LPZ nao aplica\n");   /* (0038) */
+    else if (read_no_vignette()) apply_fix_group(pid, VIG_FIX, 2, "vignette (bordas escuras)");
     else fprintf(g_log, "vignette: como o jogo vem (no_vignette=0)\n");
     if (read_native_gfx()) fprintf(g_log, "graficos: como o jogo vem (gfx_leve=1 no config liga sombras e volumetricos leves)\n");
     else apply_fix_group(pid, GFX_FIX, 3, "graficos (sombras, volumetricos)");
     int pct = read_res_pct(); build_res_fix(pct);
-    fprintf(g_log, "resolucao interna: %d%%\n", pct);
-    apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)");
+    if (vi_on("1080p")) fprintf(g_log, "resolucao interna: o VI-Patch cuida (1080p): LPZ nao aplica\n");   /* (0038) */
+    else { fprintf(g_log, "resolucao interna: %d%%\n", pct);
+      apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)"); }
     if (frozen) kill(pid, SIGCONT); }
   fclose(g_log);
   notify(r == 1 ? "LPZ Framegen: third buffer + 128 MB pool ready" : "LPZ Framegen: not applied, see heap.txt");

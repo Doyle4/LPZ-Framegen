@@ -13,7 +13,9 @@ O 3o buffer vai em tabela[count], que com a 2a saida ligada ja e o 1o buffer del
 Agora a rotina chama o registro ela mesma e devolve a entrada original antes da 2a saida registrar. Monta com o clang (sintaxe Intel); enderecos absolutos (eboot em 0x400000)."""
 import os, subprocess, tempfile
 B = 0x400000
-CAVE = B + 0x8f6bc00
+# (0038) a rotina nao tem mais endereco fixo: vive no fim do .eh_frame do juego (shared/ehcave.h, ideia do Kuri - LPZ),
+# fora das cavernas de .text que o VI-Patch usa (0x8F6BC00 era a do "Gyro aim"). Ela so usa enderecos absolutos (movabs)
+# e saltos internos, entao roda em qualquer lugar; a chamada do gancho e montada pelo boot3 com o endereco real.
 STATE = B + 0xE7C6F80          # (v1.2.1) era 0xE7C7F00: outros patches do jogo (VI Patch) guardam dados la; ideia do PR #12/#25
 AUXF = B + 0xE7BBAAC           # (0037) 1 = o jogo abre a 2a saida de video (buffers dela na tabela logo apos os da tela)
 FMT = B + 0xE7BBA94            # formato dos buffers de tela do jogo: 28 SDR (8 bits), 24 HDR (10 bits)
@@ -138,12 +140,10 @@ subprocess.check_call([llvm + 'clang.exe', '-target', 'x86_64-unknown-none', '-c
 subprocess.check_call([llvm + 'llvm-objcopy.exe', '-O', 'binary', '--only-section=.text', o, b])
 code = open(b, 'rb').read()
 # (0037) sem o jmp REG2 no fim: a rotina chama o registro e volta (ret) para devolver a entrada da 2a saida
-hook = b'\xe8' + ((CAVE - (HOOK + 5)) & 0xffffffff).to_bytes(4, 'little')                 # call CAVE
-assert len(code) <= 0x400, len(code)                                                     # espaco livre ate o fim da pagina
-old = open('cave_3buf.h').read()
-assert ('CAVE_CALL[5] = {%s}' % ','.join(str(x) for x in hook)) in old, 'chamada diferente da versao anterior'
+assert len(code) <= 0x200, len(code)   # (0038) EH_CAVE3_MAX: o blob do mihawk comeca em +0x200
+assert code[-1] == 0xc3, "a rotina termina em ret"
 with open('cave.h', 'w', newline='\n') as f:
-    f.write('#define CAVE_ADDR %#xULL\n#define CAVE_STATE %#xULL\n#define CAVE_HOOK %#xULL\n' % (CAVE, STATE, HOOK))
+    f.write('#define CAVE_STATE %#xULL\n#define CAVE_HOOK %#xULL\n' % (STATE, HOOK))
     f.write('static const uint8_t CAVE_CODE[%d] = {%s};\n' % (len(code), ','.join(str(x) for x in code)))
-    f.write('static const uint8_t CAVE_CALL[5] = {%s};\nstatic const uint8_t CAVE_ORIG[5] = {0xe8, 0x06, 0x98, 0xa4, 0x00};\n' % ','.join(str(x) for x in hook))
-print(len(code), 'bytes; chamada', hook.hex())
+    f.write('static const uint8_t CAVE_ORIG[5] = {0xe8, 0x06, 0x98, 0xa4, 0x00};\n')
+print(len(code), 'bytes')
