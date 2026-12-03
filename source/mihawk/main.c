@@ -598,6 +598,9 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   if (g_lp->need_ext && (!g_ext_addr[0] || !g_ext_addr[1] || g_ext_w[0] > ((g_lp == &LH50 || g_lp == &LG50 || g_lp == &MG) ? 2304u : 2580u) || g_ext_h[0] > ((g_lp == &LH50 || g_lp == &LG50 || g_lp == &MG) ? 1312u : 1452u))) {   /* 1312: a textura provisoria da tela de carregamento em 60% (2304x1312, issue #11) */
     fprintf(f, "vetores do jogo: texturas fora do previsto (%ux%u)\n", g_ext_w[0], g_ext_h[0]);
     g_why = " - this console or game version isn't supported (PS5 Pro and game 1.002.002 aren't)";   /* (0042) */
+    /* (0048) seguranca da 0046: com o 1080p do VI-Patch ligado, se mesmo assim a resolucao nao ficou a do LPZ, o aviso diz
+     * o que fazer (antes dizia "PS5 Pro", e o jogador estava num PS5 comum) */
+    if (vi_on("1080p")) { g_why = " - set 1080p=0 in /data/vi-patch/vipatch.txt and restart the game";   /* o arquivo pode ter sobrado de um VI-Patch antigo */ fprintf(f, "  (VI-Patch com 1080p ligado: aviso pede para desligar)\n"); }
     remove("/data/lpz/modo_em_teste");   /* recusa de proposito: nao e queda (a protecao nao deve trocar de modo) */
     return 0; }
   /* (0019) contador novo: o codigo vai num espaco livre da alocacao (depois da fonte; senao, a sobra da area de codigo) */
@@ -1394,7 +1397,10 @@ int main(void) {
             double hz = (double)(s.vbl_count - vb0) / (t - vt0); g_diag.hz = (int)(hz + 0.5);   /* (0011) */
             if (!hz_logged || (hz > 90) != (hz_logged > 90)) { fprintf(f, "t=%d tela: %.0f Hz\n", t, hz); hz_logged = (int)hz; }
             if (hz > 90 && !hz120_warned) { hz120_warned = 1;
-              notify("LPZ: your PS5 outputs 120 Hz. Set video output to 60 Hz for smooth 60 FPS"); }
+              /* (0049) issue #75: o VI-Patch v1.9.1 vem com "120 Hz" ligado por padrao e poe a tela em 120 Hz mesmo com o
+               * 120 Hz desligado nas configuracoes do PS5; o aviso antigo mandava mexer no PS5 e nao resolvia */
+              if (vi_on("120 Hz")) { fprintf(f, "  (VI-Patch com 120 Hz ligado)\n"); notify("LPZ: VI-Patch's 120 Hz option is on. Turn it off in VI-Patch for smooth 60 FPS"); }
+              else notify("LPZ: your PS5 outputs 120 Hz. Set video output to 60 Hz for smooth 60 FPS"); }
           }
           vb0 = s.vbl_count; vt0 = t;
         } }
