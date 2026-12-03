@@ -134,7 +134,7 @@ static int try_patch(pid_t pid) {
   /* rotina do 3o buffer + troca da chamada do registro */
   uint8_t h[5]; kernel_proc_copyout(pid, CAVE_HOOK, h, 5);
   if (memcmp(h, CAVE_ORIG, 5)) { fprintf(g_log, "chamada do registro diferente: %02x%02x%02x%02x%02x\n", h[0], h[1], h[2], h[3], h[4]); return -5; }
-  static const uint8_t zero[0x28];
+  static const uint8_t zero[0x60];   /* (0037) ate +0x5f: entrada da 2a saida guardada pela rotina */
   kernel_proc_copyin(pid, zero, CAVE_STATE, sizeof zero);
   /* (0036) bit 0: 3o buffer tambem em HDR. Sempre ligado: a opcao saiu do menu, mas um hdr_mode=0 gravado por versao antiga
    * deixava o LPZ de fora em HDR sem o jogador conseguir mudar (fw 12.40, menu nunca abria) */

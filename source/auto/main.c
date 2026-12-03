@@ -224,10 +224,15 @@ int main(void) {
       idle(1);
     }
     snprintf(line, sizeof line, "ciclo %d: jogo pid=%d 3o buffer=%d hdr=%d", ciclo, pid, ok, hdr); logf2(line);
+    if (ok) { uint32_t ax[2] = {0}; kernel_proc_copyout(pid, BASE + 0xE7C6F80 + 0x28, ax, sizeof ax);   /* (0037) */
+      snprintf(line, sizeof line, "ciclo %d: 2a saida de video do jogo=%s, entrada dela %s", ciclo, ax[1] ? "LIGADA" : "desligada",
+               ax[0] == 2 ? "devolvida" : ax[0] == 1 ? "NAO devolvida" : "(rotina antiga)"); logf2(line); }
     if (!ok) {   /* (0036) o motivo por extenso, com o registro da rotina do 3o buffer */
       uint32_t g[10] = {0}; if (find_game() == pid) kernel_proc_copyout(pid, BASE + 0xE7C6F80, g, sizeof g);
       snprintf(line, sizeof line, "ciclo %d: registro do 3o buffer: estado=%u indice=%u rc_alloc=%d rc_map=%d count=%u opcoes=%u (esperou %d s)",
                ciclo, g[0], g[1], (int)g[6], (int)g[7], g[8], g[9], waited); logf2(line);
+      { uint32_t ax[2] = {0}; if (find_game() == pid) kernel_proc_copyout(pid, BASE + 0xE7C6F80 + 0x28, ax, sizeof ax);   /* (0037) */
+        snprintf(line, sizeof line, "ciclo %d: 2a saida de video=%u entrada=%u", ciclo, ax[1], ax[0]); logf2(line); }
       const char *why = hdr ? "jogo em HDR e a rotina sem o modo HDR (boot3 antigo?)"
                       : find_game() != pid || game_leaving(pid) ? "o jogo fechou antes de registrar os buffers de tela"
                       : g[0] == 0 ? "a rotina do 3o buffer nao rodou (o boot3 nao pegou a abertura: veja as linhas do boot3 acima)"

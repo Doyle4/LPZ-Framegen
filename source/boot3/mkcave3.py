@@ -5,11 +5,17 @@ junto dos buffers de 10 bits travou o console ao fechar o jogo). Em SDR: aloca e
 na tabela do jogo logo apos os dele e registra count+1. Depois segue para o stub original.
 Estado (CAVE_STATE): +0 estado (2 = pronto, 3 = HDR: nada feito), +4 indice do 3o, +8 va, +0x10 phys, +0x18 rc alloc,
 +0x1c rc map, +0x20 count original, +0x24 opcoes (bit 0: HDR experimental ligado - acrescenta o 3o buffer tambem em HDR;
-o atributo do registro e o do proprio jogo, entao o buffer sai em 2:10:10:10 como os dele). Monta com o clang (sintaxe Intel); enderecos absolutos (eboot em 0x400000)."""
+o atributo do registro e o do proprio jogo, entao o buffer sai em 2:10:10:10 como os dele).
+(0037) +0x28 entrada guardada (1 = guardada, 2 = devolvida), +0x2c flag da 2a saida do jogo (0xE7BBAAC), +0x30 endereco da
+entrada, +0x40..0x5f a entrada original. O jogo tem uma tabela de 6 buffers (0xE3BEE20): os da tela principal e, logo depois
+(a partir do indice count), os da 2a saida de video (sceVideoOutOpen tipo 1, registrada em 0x851e1c8 logo depois da principal).
+O 3o buffer vai em tabela[count], que com a 2a saida ligada ja e o 1o buffer dela: as duas saidas registravam o NOSSO buffer.
+Agora a rotina chama o registro ela mesma e devolve a entrada original antes da 2a saida registrar. Monta com o clang (sintaxe Intel); enderecos absolutos (eboot em 0x400000)."""
 import os, subprocess, tempfile
 B = 0x400000
 CAVE = B + 0x8f6bc00
 STATE = B + 0xE7C6F80          # (v1.2.1) era 0xE7C7F00: outros patches do jogo (VI Patch) guardam dados la; ideia do PR #12/#25
+AUXF = B + 0xE7BBAAC           # (0037) 1 = o jogo abre a 2a saida de video (buffers dela na tabela logo apos os da tela)
 FMT = B + 0xE7BBA94            # formato dos buffers de tela do jogo: 28 SDR (8 bits), 24 HDR (10 bits)
 REG2, ALLOC, MAP, DMSIZE = B + 0x8f678e0, B + 0x8f669f0, B + 0x8f66a10, B + 0x8f66a00
 HOOK = B + 0x851e0d5
@@ -74,6 +80,19 @@ mov r8d, dword ptr [rbp - 0x28]
 mov dword ptr [rdx + 4], r8d
 shl r8, 5
 add rcx, r8
+mov qword ptr [rdx + 0x30], rcx
+mov r9, qword ptr [rcx]
+mov qword ptr [rdx + 0x40], r9
+mov r9, qword ptr [rcx + 8]
+mov qword ptr [rdx + 0x48], r9
+mov r9, qword ptr [rcx + 0x10]
+mov qword ptr [rdx + 0x50], r9
+mov r9, qword ptr [rcx + 0x18]
+mov qword ptr [rdx + 0x58], r9
+movabs r9, {AUXF:#x}
+movzx r9d, byte ptr [r9]
+mov dword ptr [rdx + 0x2c], r9d
+mov dword ptr [rdx + 0x28], 1
 mov qword ptr [rcx], rax
 mov qword ptr [rcx + 8], 0
 mov qword ptr [rcx + 0x10], 0
@@ -89,6 +108,27 @@ pop rdx
 pop rsi
 pop rdi
 pop rbp
+sub rsp, 8
+push qword ptr [rsp + 24]
+push qword ptr [rsp + 24]
+movabs rax, {REG2:#x}
+call rax
+add rsp, 24
+movabs rcx, {STATE:#x}
+cmp dword ptr [rcx + 0x28], 1
+jne 1f
+mov rdx, qword ptr [rcx + 0x30]
+mov r8, qword ptr [rcx + 0x40]
+mov qword ptr [rdx], r8
+mov r8, qword ptr [rcx + 0x48]
+mov qword ptr [rdx + 8], r8
+mov r8, qword ptr [rcx + 0x50]
+mov qword ptr [rdx + 0x10], r8
+mov r8, qword ptr [rcx + 0x58]
+mov qword ptr [rdx + 0x18], r8
+mov dword ptr [rcx + 0x28], 2
+1:
+ret
 """
 llvm = r'C:/Program Files/LLVM/bin/'
 tmp = tempfile.mkdtemp()
@@ -97,7 +137,7 @@ open(s, 'w').write(src)
 subprocess.check_call([llvm + 'clang.exe', '-target', 'x86_64-unknown-none', '-c', s, '-o', o])
 subprocess.check_call([llvm + 'llvm-objcopy.exe', '-O', 'binary', '--only-section=.text', o, b])
 code = open(b, 'rb').read()
-code += b'\xe9' + ((REG2 - (CAVE + len(code) + 5)) & 0xffffffff).to_bytes(4, 'little')   # jmp REG2
+# (0037) sem o jmp REG2 no fim: a rotina chama o registro e volta (ret) para devolver a entrada da 2a saida
 hook = b'\xe8' + ((CAVE - (HOOK + 5)) & 0xffffffff).to_bytes(4, 'little')                 # call CAVE
 assert len(code) <= 0x400, len(code)                                                     # espaco livre ate o fim da pagina
 old = open('cave_3buf.h').read()
