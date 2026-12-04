@@ -17,7 +17,7 @@
 #include <unistd.h>
 #include <time.h>
 #include <ps5/kernel.h>
-#include "../shared/lpz_notify.h"   /* (0043) notificacao com rc no log e pedido do kernel de reserva */
+#include "../shared/lpz_notify.h"
 #include "state.h"
 #include "../shared/vi_guard.h"   /* (0038) convivencia com o VI-Patch (do Kuri - LPZ) */
 #include "../shared/ehcave.h"    /* (0038) o blob vive no fim do .eh_frame do jogo */
@@ -1221,8 +1221,6 @@ int main(void) {
     }
   } else if (ok && MODE == 2) {
 #ifdef AUTO
-    /* (0043) so avisa aqui se a geracao ja esta ligada: segurada esperando os vetores (g_vg_hold, que cobre o g_vg_early),
-     * o aviso sai quando eles ficam prontos. Antes o "60 FPS ON" saia duas vezes */
     g_web_pid = pid; web_open();
     if (!g_vg_hold) { char hm[160]; snprintf(hm, sizeof hm, "LPZ: 60 FPS ON. Menu: hold %s", COMBOS[g_set.c_menu].name);   /* (0042) */
       notify(hm); }
