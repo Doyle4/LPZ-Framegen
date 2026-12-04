@@ -1233,7 +1233,16 @@ int main(void) {
         uint32_t tr = 0; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, disp_trip), &tr, 4);
         if (tr) { trip_told = 1; fprintf(f, "t=%d a tela do jogo mudou (buffers/HDR-SDR/reset): frame gen parada ate o jogo reabrir\n", t); fflush(f);
           notify("LPZ: 60 FPS paused (display mode changed). Restart the game to turn it back on"); } }
-      if (g_web < 0 && t % 2 == 0) web_open();       /* (o launcher solta a porta ao disparar o injetor) */
+      /* (0051) issues #83/#90/#84: com o jogo suspenso (modo de repouso) o injetor fica QUIETO: sem a porta 7979 aberta, sem
+       * gravar no disco (o fsync de 5 em 5 s), conferindo o estado do jogo 1 vez por segundo em vez de 100. Relatos: o PS5 nao
+       * acorda na 2a ida ao repouso (ou trava ao entrar) so com o jogo + LPZ rodando; desde a v1.3, que trouxe o fsync (0010)
+       * e o carimbo do launcher (0002) gravando no disco a cada 5 s durante o repouso */
+      if (g_game_paused && g_gone_pid != pid) {
+        if (g_web >= 0) { web_close(); fprintf(f, "t=%d repouso: porta 7979 fechada ate o jogo voltar\n", t); }
+        sleep(1); int st = game_state(pid);
+        if (st == 2) g_gone_pid = pid; else if (st == 1) continue; else g_game_paused = 0;
+      }
+      if (g_web < 0 && t % 2 == 0 && !g_game_paused) web_open();       /* (o launcher solta a porta ao disparar o injetor) */
       for (int q = 0; q < 100; q++) {                /* controle: 100 leituras por segundo */
         if (g_web >= 0) web_poll(10); else usleep(10000);   /* espera atendendo a pagina */
         if (g_gone_pid == pid) break;                 /* (0007) o jogo esta fechando: nao toca mais nele */
@@ -1247,7 +1256,7 @@ int main(void) {
         menu_present(pid, f, &s, (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
         if (s.stage == 5 && s.pipe_kind >= 1 && s.pipe_kind <= LP_NPIPES && (q & 1) == 0) gpu_time_sample(pid, &s);
       }
-      if (t % 5 == 4) { fflush(f); fsync(fileno(f)); }   /* (0023: fflush antes; as linhas ficavam no buffer do processo) (0010) no disco a cada 5 s: as ultimas linhas sobrevivem a um panic */
+      if (t % 5 == 4 && !g_game_paused) { fflush(f); fsync(fileno(f)); }   /* (0051) nada de disco com o jogo suspenso */   /* (0023: fflush antes; as linhas ficavam no buffer do processo) (0010) no disco a cada 5 s: as ultimas linhas sobrevivem a um panic */
       if (g_gone_pid == pid) { fprintf(f, "t=%d jogo fechando: parei de tocar na memoria dele, gerados=%lu\n", t, s.gen_frames); fclose(f); return 0; }
       { /* (0008) jogo parado/suspenso (modo de repouso): pausa tudo ate ele voltar a rodar */
         static int was_paused; static uint64_t calls0; static int t_calls = -1, still_logged;

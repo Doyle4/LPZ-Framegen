@@ -73,6 +73,15 @@ static int game_leaving(pid_t pid) {   /* (0007/0008) o jogo esta fechando ou ja
   if (sz < __builtin_offsetof(struct kinfo_proc, ki_stat) + 1) return 0;
   return (u.ki.ki_flag & P_WEXIT) || u.ki.ki_stat == SZOMB;
 }
+/* (0051) o jogo esta suspenso (modo de repouso): stat SSTOP ou P_STOPPED, como o game_state do injetor */
+static int game_suspended(pid_t pid) {
+  if (pid <= 0) return 0;
+  static union { struct kinfo_proc ki; char raw[4096]; } u; size_t sz = sizeof u;
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+  if (sysctl(mib, 4, &u, &sz, NULL, 0)) return 0;
+  if (sz < __builtin_offsetof(struct kinfo_proc, ki_stat) + 1) return 0;
+  return u.ki.ki_stat == 4 /* SSTOP */ || (u.ki.ki_flag & (0x20000 | 0x40000 | 0x80000)) /* P_STOPPED */;
+}
 /* estado da rotina do 3o buffer (boot3): 2 = pronto, 3 = jogo em HDR (nada acrescentado; frame gen nao roda em HDR ainda) */
 static uint32_t third_buffer_state(pid_t pid) {
   if (game_leaving(pid)) return 0;   /* (0008) */
@@ -134,7 +143,11 @@ static long boot_time(void) {
   return sysctl(mib, 2, &tv, &sz, NULL, 0) ? 0 : (long)tv.tv_sec;
 }
 static void heartbeat(void) {   /* no maximo a cada 5 s: um arquivo de ~40 bytes */
-  static long last; long now = (long)time(NULL); if (last && now - last < 5) return; last = now;
+  static long last; long now = (long)time(NULL); if (last && now - last < 5) return;
+  /* (0051) issues #83/#90: com o jogo suspenso (repouso) nada de gravar no disco; o carimbo volta quando o jogo rodar.
+   * (Um 2o launcher so e carregado com o console acordado; o carimbo velho ate la e normal) */
+  { pid_t g = find_game(); if (g > 0 && game_suspended(g)) return; }
+  last = now;
   FILE *pf = fopen("/data/lpz/auto.pid", "w"); if (pf) { fprintf(pf, "%d %ld %ld\n", getpid(), boot_time(), now); fclose(pf); }
 }
 /* (0042) o boot3 ja avisou o motivo (outro mod, VI-Patch): o launcher nao repete um aviso generico */
