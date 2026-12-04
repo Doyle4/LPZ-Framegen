@@ -1391,18 +1391,24 @@ int main(void) {
       if (s.stage == 5) trip_sample(&s);
       if (t % 30 == 0) trip_report(f, t, &s);
       { /* (0006) frequencia real da tela: a frame gen e feita para 60 Hz; em 120 Hz o ritmo quebra (issue #42) */
-        static uint64_t vb0; static int vt0 = -1, hz_logged, hz120_warned;
-        if (s.vbl_count && (vt0 < 0 || t - vt0 >= 5)) {
+        /* (0050) issues #82/#75: o "t" do laco NAO e segundo de relogio (um passo demora mais ou menos conforme o trabalho);
+         * dividir por ele dava 171/185/136 Hz seguidos de ~70 Hz em TV de 60 Hz (reports 4NLHQW, HX5UCD, 3B65EK) e o aviso de
+         * 120 Hz saia sozinho. Agora mede com o relogio real (CLOCK_MONOTONIC) e so avisa com 2 janelas seguidas entre 100 e
+         * 140 Hz (120 Hz de verdade da ~120 sempre; um salto do contador depois de um carregamento nao passa de uma janela) */
+        static uint64_t vb0, vms0; static int vt0 = -1, hz_logged, hz120_warned, hz_hi;
+        struct timespec vts; clock_gettime(CLOCK_MONOTONIC, &vts); uint64_t vms = (uint64_t)vts.tv_sec * 1000 + vts.tv_nsec / 1000000;
+        if (s.vbl_count && (vt0 < 0 || vms - vms0 >= 5000)) {
           if (vt0 >= 0 && s.vbl_count > vb0) {
-            double hz = (double)(s.vbl_count - vb0) / (t - vt0); g_diag.hz = (int)(hz + 0.5);   /* (0011) */
-            if (!hz_logged || (hz > 90) != (hz_logged > 90)) { fprintf(f, "t=%d tela: %.0f Hz\n", t, hz); hz_logged = (int)hz; }
-            if (hz > 90 && !hz120_warned) { hz120_warned = 1;
+            double hz = (double)(s.vbl_count - vb0) * 1000.0 / (double)(vms - vms0); g_diag.hz = (int)(hz + 0.5);   /* (0011) */
+            int hi = hz > 100 && hz < 140; hz_hi = hi ? hz_hi + 1 : 0;
+            if (!hz_logged || (hz > 100) != (hz_logged > 100)) { fprintf(f, "t=%d tela: %.0f Hz\n", t, hz); hz_logged = (int)hz; }
+            if (hz_hi >= 2 && !hz120_warned) { hz120_warned = 1;
               /* (0049) issue #75: o VI-Patch v1.9.1 vem com "120 Hz" ligado por padrao e poe a tela em 120 Hz mesmo com o
                * 120 Hz desligado nas configuracoes do PS5; o aviso antigo mandava mexer no PS5 e nao resolvia */
               if (vi_on("120 Hz")) { fprintf(f, "  (VI-Patch com 120 Hz ligado)\n"); notify("LPZ: VI-Patch's 120 Hz option is on. Turn it off in VI-Patch for smooth 60 FPS"); }
               else notify("LPZ: your PS5 outputs 120 Hz. Set video output to 60 Hz for smooth 60 FPS"); }
           }
-          vb0 = s.vbl_count; vt0 = t;
+          vb0 = s.vbl_count; vt0 = t; vms0 = vms;
         } }
       if (t % 30 == 5 && s.pipe_kind >= 1 && g_lp->scr_wave) {    /* registrador de scratch do jogo (guardado pela lista) */
         uint32_t tr = 0xdeadbeef; kernel_proc_copyout(pid, s.va + g_lp->off_mark + 0x100, &tr, 4);
