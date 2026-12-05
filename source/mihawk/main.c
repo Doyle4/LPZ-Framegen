@@ -1103,8 +1103,13 @@ int main(void) {
     return 1; }
   /* (0019) piso de tempo por entrega do jogo: 28 ms em rdtsc (o jogo e 30 FPS = 33 ms; 60 FPS = velocidade 2x) */
   if (!g_tsc_mhz) { uint64_t a0 = rd_tsc(); usleep(200000); g_tsc_mhz = (rd_tsc() - a0) / 200000.0; }
-  g_min_ticks = s.fn_usleep && access("/data/lpz/sem_piso", F_OK) ? (uint64_t)(28.0 * 1000.0 * g_tsc_mhz) : 0;   /* ligado pelo ov_update */
-  fprintf(f, "piso por quadro do jogo: %s (relogio %.1f MHz)\n", g_min_ticks ? "28 ms com a frame gen gerando" : "desligado (/data/lpz/sem_piso)", g_tsc_mhz);
+  /* (0052) 28 -> 32,5 ms. Reports da v1.3.3 (NEH74W 48% de tropecos, 5H4FJL 15%): com um patch de 60 FPS (VI-Patch, XML do
+   * OnionHEN / PS Patch System), que desde a v1.3.2 convive com o LPZ, o jogo entrega a cada 28-31 ms; com o piso em 28 ms ele
+   * passava, o quadro gerado nao cabia nas 2 atualizacoes (fila 1 troca/entrega) e a imagem tropecava (ghosting, "travado").
+   * Na v1.3.1 o piso segurou no maximo 34 ms por sessao; na v1.3.3, 27 a 174 s. Jogo travado em 30 entrega a ~33,3 ms
+   * (32,6 no minimo nos logs bons): 32,5 so pega o jogo destravado */
+  g_min_ticks = s.fn_usleep && access("/data/lpz/sem_piso", F_OK) ? (uint64_t)(32.5 * 1000.0 * g_tsc_mhz) : 0;   /* ligado pelo ov_update */
+  fprintf(f, "piso por quadro do jogo: %s (relogio %.1f MHz)\n", g_min_ticks ? "32,5 ms com a frame gen gerando" : "desligado (/data/lpz/sem_piso)", g_tsc_mhz);
   /* quadro extra: so com o 4o buffer (boot3 da Private). Conta corrente da tela em unidades de 1 atualizacao (16,67 ms) */
   s.gen_idx2 = -1;
   if (gst[9] == 2) {
@@ -1272,7 +1277,14 @@ int main(void) {
           fprintf(f, "t=%d o jogo pediu 30 Hz (menu/cutscene): segurado em 60 Hz (%u de %u pedidos, ultimo=%d)\n", t, s.game_rate_held, s.game_rate_calls, s.game_rate_last);
           last_held = s.game_rate_held; } }
       { static uint32_t last_fast; if (s.fast_n != last_fast && t % 10 == 0) {   /* (0019) */
-          fprintf(f, "t=%d piso de 28 ms: segurou o jogo %u ms no total (ele ia correr a 60 = velocidade 2x)\n", t, s.fast_n / 2);
+          fprintf(f, "t=%d piso de 32,5 ms: segurou o jogo %u ms no total (ele ia passar de 30 FPS)\n", t, s.fast_n / 2);
+          /* (0052) o jogo quer passar de 30 FPS o tempo todo: um patch de 60 FPS esta ligado. Avisa uma vez */
+          { static uint32_t base_fast; static int t_base = -1, told;
+            if (t_base < 0 || t - t_base >= 60) { base_fast = last_fast; t_base = t; }
+            if (!told && s.fast_n / 2 - base_fast / 2 >= 5000) { told = 1;
+              fprintf(f, "  o jogo quer passar de 30 FPS (patch de 60 FPS ligado?)%s\n", vi_on("60 FPS") ? ": VI-Patch com 60 FPS ligado" : "");
+              notify(vi_on("60 FPS") ? "LPZ: turn off VI-Patch's 60 FPS option - LPZ already makes it 60 FPS"
+                                     : "LPZ: a 60 FPS game patch is on. Turn it off - LPZ already makes it 60 FPS"); } }
           last_fast = s.fast_n; } }
       { static int32_t last_fix; if (s.rate_fix != last_fix) { fprintf(f, "t=%d o jogo voltou para 30 Hz: 60 Hz de novo (%d vezes)\n", t, s.rate_fix); last_fix = s.rate_fix; } }
       if (t % 5 == 2) enforce_needs(pid, f, s.calls);   /* outro patch mexeu em resolucao / motion blur? devolve */
