@@ -1181,7 +1181,20 @@ int main(void) {
   { uint32_t ow = 0, oh = 0;
     if (kernel_proc_copyout(pid, BASE + 0xe7bba84, &ow, 4) || kernel_proc_copyout(pid, BASE + 0xe7bba88, &oh, 4)) ow = oh = 0;
     fprintf(f, "saida do jogo (swapchain): %ux%u\n", ow, oh);
-    if ((ow == 2560 && oh == 1440) || (ow == 1920 && oh == 1080)) {   /* (1080p) a mesma coisa para 1920x1080 */
+    uint32_t mt0[2] = {0, 0};   /* (06/12) sem a tabela de modos nativa os buffers de tela do jogo sao 4K (3840x2160), mesmo com a
+                                 * swapchain dizendo 2560x1440: lido no console (HDR, nativo=0), o jogo redesenha os 32 MB inteiros
+                                 * a cada quadro. Os pipes de 1440p escreviam so os primeiros 14 MB do 3o buffer: a parte de baixo
+                                 * da tela ficava preta nos quadros gerados. Sem a tabela: pipes de 4K, como no 4K normal */
+    int nat0 = !kernel_proc_copyout(pid, BASE + 0x9aaacc0, mt0, 8) && mt0[0] == ow && mt0[1] == oh;
+    uint8_t fmt0 = 0; kernel_proc_copyout(pid, MH_FMT_ADDR, &fmt0, 1);
+    /* (06/12) HDR (formato 24): mesmo com a tabela nativa o jogo desenha os buffers de tela em 4K (lido no console: os 32 MB
+     * mudam a cada quadro). Com os pipes de 1440p a parte de baixo dos quadros gerados ficava preta e o menu saia picado.
+     * Em HDR: pipes de 4K; a cena continua no tamanho nativo (boot3) */
+    if (nat0 && fmt0 == 24 && ((ow == 2560 && oh == 1440) || (ow == 1920 && oh == 1080))) {   /* qualquer TV: em HDR o jogo desenha 4K */
+      fprintf(f, "saida %ux%u nativa em HDR: buffers de tela 4K, pipes de 4K\n", ow, oh); nat0 = 0; mt0[0] = mt0[1] = 0; }
+    else if (((ow == 2560 && oh == 1440) || (ow == 1920 && oh == 1080)) && !nat0)
+      fprintf(f, "saida %ux%u sem a tabela de modos nativa (%ux%u): buffers de tela 4K, pipes de 4K\n", ow, oh, mt0[0], mt0[1]);
+    if (((ow == 2560 && oh == 1440) || (ow == 1920 && oh == 1080)) && nat0) {   /* (1080p) a mesma coisa para 1920x1080 */
       int r = (int)oh;
       lp_set_output(ow, oh); g_out_res = r; fprintf(f, "saida %dp: pipes de %ux%u; motion blur desligado\n", r, ow, oh);
       if (g_has_lsfg) {   /* (06/12) Lossless + Guard: a secao do pacote para esta saida */
@@ -1313,7 +1326,9 @@ int main(void) {
   for (i = 0; i < 50; i++) { usleep(100000); RD(); if (s.stage == 3 || s.stage < 0) break; }
   fprintf(f, "alocacao: stage=%d fmt=%d rc_alloc=%#x rc_map=%#x va=%#lx stg=%#lx\n", s.stage, s.fmt, s.rc_alloc, s.rc_map, s.va, s.stg);
   g_disp_fmt = s.fmt == 24 ? 50u : 56u;
-  g_hdr = s.fmt == 24; g_hdr_now = g_hdr; g_hdr_novec = g_hdr;   /* (0044) HDR comeca sem vetores */
+  g_hdr = s.fmt == 24; g_hdr_now = g_hdr; g_hdr_novec = g_hdr;
+  { int reg = -1; FILE *tr = fopen("/data/lpz/tela_reg", "r"); if (tr) { if (fscanf(tr, "%d", &reg) != 1) reg = -1; fclose(tr); }
+    FILE *th = fopen("/data/lpz/tela_hdr", "w"); if (th) { fprintf(th, "%d %d\n", g_hdr, reg); fclose(th); } }   /* (06/12) HDR visto + opcao do PS5 */   /* (06/12) o boot3 le na proxima abertura */   /* (0044) HDR comeca sem vetores */
   if (g_hdr && access("/data/lpz/hdr_avisado", F_OK)) {   /* (0013) uma vez por console */
     FILE *ha = fopen("/data/lpz/hdr_avisado", "w"); if (ha) fclose(ha);
     }   /* (0041) sem aviso de "experimental": o HDR e um modo normal (so Performance: o jogo nao da vetores em HDR, 0044) */
