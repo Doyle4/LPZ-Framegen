@@ -1180,6 +1180,9 @@ int main(void) {
       fprintf(f, "tabela de modos de video: %ux%u (%s)\n", mt[0], mt[1], g_native ? "1440p nativo: HUD e pos em 2560x1440" : "tela 4K: HUD e pos em 4K");
       if (g_native) fprintf(f, "escala da cena (1440p nativo): %d%% = %dx%d\n", res1440n_pct(), 2560 * res1440n_pct() / 100, 1440 * res1440n_pct() / 100);
     } }
+  /* (0060) pedido do usuario: o aviso "game detected" sai na abertura do jogo e o PS5 quase nunca mostra (tela de inicio);
+   * ate o "60 FPS ON" nao havia nada. Este sai ~10 s depois, ja nas telas de carregamento */
+  notify("LPZ: loading 60 FPS... it turns on when the game finishes loading");
   struct mh_state s; memset(&s, 0, sizeof s);
   s.fn_dmsize  = sym(pid, "libkernel.sprx", "sceKernelGetDirectMemorySize");
   s.fn_alloc   = sym(pid, "libkernel.sprx", "sceKernelAllocateDirectMemory");
