@@ -221,7 +221,11 @@ int main(void) {
               * achava o jogo aberto); e se o jogo reabrir nesse meio (outro pid), o boot3 vai na hora pegar a abertura */
       /* (0059) no console: reabrindo em ~2 s o boot3 ainda chegava tarde (heap do jogo ja criado). Agora: o processo velho
        * sumiu da lista -> meio segundo -> boot3 ja esperando (ele vigia a cada 1 ms) */
-      for (int i = 0; i < 5; i++) { pid_t g = find_game(); if (g > 0 && g != last_pid && !game_leaving(g)) break; usleep(100000); }
+      /* (0061) crash ao fechar o jogo no console com a 0059 (causa nao provada: o log nao chegou ao disco). Volta a esperar
+       * o sistema desmontar o jogo (5 s seguidos sem ele), olhando a cada 0,1 s: se o jogo reabrir nesse meio, o boot3 vai
+       * na hora (ai ja nao ha desmontagem em curso) */
+      for (int quiet = 0; quiet < 50; ) { pid_t g = find_game(); if (g > 0 && g != last_pid && !game_leaving(g)) break;
+        quiet = g > 0 ? 0 : quiet + 1; usleep(100000); }
     }
     { FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q); }   /* (0042) boot3 sempre calado no "pronto": o aviso e o do launcher */
     remove("/data/lpz/boot3_avisou");                                       /* (0042) marca de falha ja avisada: vale so para este ciclo */

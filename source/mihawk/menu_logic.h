@@ -159,7 +159,9 @@ static void settings_load(void) {
   if (g_set.c_fg == g_set.c_menu) g_set.c_fg = (g_set.c_menu + 1) % NCOMBOS;
 }
 static void settings_save(void) {
-  FILE *c = fopen(CFG_PATH, "w");
+  /* (0061) crash do console logo depois de fechar o menu deixou o config.txt cheio de zeros (gravado mas nao no disco):
+   * grava num .tmp, forca para o disco e so entao troca (rename e atomico) */
+  FILE *c = fopen(CFG_PATH ".tmp", "w");
   if (c) {
     fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nno_vignette=%d\nweather_fix=%d\nnetwork=%d\n",
             g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], !g_set.gfx, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_no_vig, g_weather, g_network);
@@ -169,7 +171,8 @@ static void settings_save(void) {
     if (g_res1440 >= 0) fprintf(c, "res_1440=%d\n", g_res1440);
     if (g_saida_cb >= 0) fprintf(c, "saida_cb=%d\n", g_saida_cb);
     if (g_ui1440 >= 0) fprintf(c, "ui_1440=%d\n", g_ui1440);
-    fclose(c);
+    fflush(c); fsync(fileno(c)); fclose(c);
+    rename(CFG_PATH ".tmp", CFG_PATH);
   }
 }
 
