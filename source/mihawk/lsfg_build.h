@@ -9,8 +9,10 @@
 static const struct lp_pipe LP50, LP65, LP75, LQ50, LPCAP, VGP, LH50;
 static struct lp_pipe LG50;   /* Lossless + Guard: vazio ate o pacote do jogador ser carregado (lp_pack_load) */
 /* Carrega /data/lpz/lossless.pack (gerado no PC a partir do Lossless.dll do proprio jogador). 1 = pronto.
- * (06/12) o arquivo pode ter varias secoes seguidas, cada uma um pacote inteiro (cabecalho + corpo) para uma saida:
- * reserved = altura da saida (0 = 4K; pacotes antigos tem so a de 4K). 'res' escolhe a secao (0, 1440 ou 1080). */
+ * (06/12) 1440p/1080p sem quebrar os LPZ ja lancados: o pacote continua sendo UM pacote de 4K (o LPZ antigo confere
+ * tamanho == arquivo e carrega so ele). As secoes de 1440p e 1080p (cada uma um pacote inteiro, reserved = altura) vao
+ * DENTRO do codigo do de 4K, depois do codigo de verdade; o reserved do de 4K diz onde elas comecam no arquivo (0 = nao tem).
+ * O codigo a mais nao e usado por nenhum kernel (o LPZ antigo so sobe uns 280 KB a mais). 'res': 0, 1440 ou 1080. */
 static unsigned char *g_pack_buf;   /* o pipe aponta para dentro dele: liberado so ao carregar de novo */
 static int lp_pack_load(const char *path, char *why, size_t whysz, uint32_t res) {
   FILE *pf = fopen(path, "rb"); if (!pf) { snprintf(why, whysz, "no file"); return 0; }
@@ -19,20 +21,32 @@ static int lp_pack_load(const char *path, char *why, size_t whysz, uint32_t res)
   unsigned char *b = malloc((size_t)sz); if (!b || fread(b, 1, (size_t)sz, pf) != (size_t)sz) { fclose(pf); free(b); snprintf(why, whysz, "read error"); return 0; }
   fclose(pf);
   memset(&LG50, 0, sizeof LG50); free(g_pack_buf); g_pack_buf = 0;
-  struct lp_pack_head h; uint64_t at = 0, need = 0; int found = 0, nsec = 0;
+  struct lp_pack_head h; uint64_t at = 0, need = 0, extra = 0;
   #define AL4(x) (((x) + 3u) & ~3u)
-  while (at + sizeof h <= (uint64_t)sz) {   /* secoes seguidas ate o fim do arquivo */
-    memcpy(&h, b + at, sizeof h);
-    if (memcmp(h.magic, LPZ_PACK_MAGIC, 8)) { free(b); snprintf(why, whysz, nsec ? "corrupt pack (section %d)" : "not a Lossless pack", nsec); return 0; }
-    if (h.abi != LPZ_PACK_ABI) { free(b); snprintf(why, whysz, "pack version %u, this LPZ needs %u", h.abi, LPZ_PACK_ABI); return 0; }
-    need = sizeof h + (uint64_t)h.nkernels * sizeof(struct lp_kernel) + (uint64_t)h.nimages * sizeof(struct lp_image) + (uint64_t)h.npasses * sizeof(struct lp_pass)
-           + AL4((uint64_t)h.nhipatch * 4) + AL4((uint64_t)h.consts_len) + AL4((uint64_t)h.code_len);
-    if (!h.nkernels || !h.npasses || h.nkernels > 256 || h.nimages > 4096 || h.npasses > 4096 || at + need > (uint64_t)sz || h.total > (160ULL << 20)) { free(b); snprintf(why, whysz, "corrupt pack"); return 0; }
-    nsec++;
-    if (h.reserved == res) { found = 1; break; }
-    at += need;
-  }
-  if (!found) { free(b); snprintf(why, whysz, res ? "no %up part: make a new lossless.pack" : "no 4K part", res); return 0; }
+  #define NEED(h) (sizeof h + (uint64_t)h.nkernels * sizeof(struct lp_kernel) + (uint64_t)h.nimages * sizeof(struct lp_image) + (uint64_t)h.npasses * sizeof(struct lp_pass) \
+                   + AL4((uint64_t)h.nhipatch * 4) + AL4((uint64_t)h.consts_len) + AL4((uint64_t)h.code_len))
+  #define BAD(h, at, need) (!h.nkernels || !h.npasses || h.nkernels > 256 || h.nimages > 4096 || h.npasses > 4096 || at + need > (uint64_t)sz || h.total > (160ULL << 20))
+  memcpy(&h, b, sizeof h);
+  if (memcmp(h.magic, LPZ_PACK_MAGIC, 8)) { free(b); snprintf(why, whysz, "not a Lossless pack"); return 0; }
+  if (h.abi != LPZ_PACK_ABI) { free(b); snprintf(why, whysz, "pack version %u, this LPZ needs %u", h.abi, LPZ_PACK_ABI); return 0; }
+  need = NEED(h);
+  if (BAD(h, 0, need) || need != (uint64_t)sz) { free(b); snprintf(why, whysz, "corrupt pack"); return 0; }
+  extra = h.reserved;   /* onde comecam as secoes de 1440p/1080p (dentro do codigo do de 4K) */
+  uint64_t code0 = need - AL4((uint64_t)h.code_len);   /* comeco do codigo do de 4K no arquivo */
+  if (extra && (extra < code0 || extra >= (uint64_t)sz || (extra & 3))) { free(b); snprintf(why, whysz, "corrupt pack (parts)"); return 0; }
+  if (res) {
+    int found = 0;
+    for (at = extra; extra && at + sizeof h <= (uint64_t)sz; at += need) {
+      memcpy(&h, b + at, sizeof h);
+      if (memcmp(h.magic, LPZ_PACK_MAGIC, 8) || h.abi != LPZ_PACK_ABI) break;
+      need = NEED(h);
+      if (BAD(h, at, need)) { free(b); snprintf(why, whysz, "corrupt pack (%up part)", h.reserved); return 0; }
+      if (h.reserved == res) { found = 1; break; }
+    }
+    if (!found) { free(b); snprintf(why, whysz, "no %up part: make a new lossless.pack", res); return 0; }
+  } else if (extra) h.code_len = (uint32_t)(extra - code0);   /* 4K: so o codigo de verdade (as outras secoes ficam de fora) */
+  #undef NEED
+  #undef BAD
   unsigned char *q = b + at + sizeof h;
   LG50.kernels = (const struct lp_kernel *)q; q += h.nkernels * sizeof(struct lp_kernel);
   LG50.images = (const struct lp_image *)q;   q += h.nimages * sizeof(struct lp_image);

@@ -60,9 +60,9 @@ static const int MODO_CICLO[] = {6, 7, 1, 0};
 struct preset { const char *name, *d1, *d2; int fx, blur; };
 /* O preset so escolhe as correcoes de imagem (chaves do Guard, fx) e o motion blur; o gerador e escolhido a parte. */
 static const struct preset PRESETS[] = {
-  {"Balanced",    "Best image: all image fixes.",          "Heavier. Needs SDR.",             23, 2},   /* (blur so com o Lossless) */
+  {"Balanced",    "Best image: all image fixes.",          "Heavier. Needs SDR.",             23, 0},   /* (06/12) sem motion blur */
   {"Performance", "Lightest: character + subtitle fix.",      "Recommended for most players.",   49, 0},
-  {"Custom",      "Your own mix, set in More settings:",   "image fixes, motion blur, sharpness.", -1, 0},   /* (0026) */
+  {"Custom",      "Your own mix, set in More settings:",   "image fixes and sharpness.", -1, 0},   /* (0026) */
 };
 #define NPRESET 3
 #define PRESET_CUSTOM 2
@@ -100,7 +100,8 @@ static int g_modo_saved = 0, g_fluxo_saved = 0;        /* modo/fluxo gravados: s
  * e mostra o item "Native 1440p" (desligado por padrao). saida=1440 liga a swapchain 2560x1440; nativo (padrao 1 com
  * saida=1440) tambem troca a tabela de modos de video (o jogo ve uma tela 1440p); res_1440: escala da cena em 1440p
  * (nativo: % de 2560x1440, 50..100; sem nativo: % do 4K, 50..66). -1 = nao estava no arquivo */
-static int g_saida = 0, g_saida_boot = 0, g_nativo = -1, g_res1440 = -1, g_res1080 = -1, g_saida_cb = -1, g_ui1440 = -1;   /* (1080p) saida=1080, res_1080 */
+static int g_tv_res;   /* (06/12) Auto: a resolucao da TV que o boot3 achou (/data/lpz/tv_res.txt), so para mostrar */
+static int g_saida = -1, g_saida_boot = -1, g_nativo = -1, g_res1440 = -1, g_res1080 = -1, g_saida_cb = -1, g_ui1440 = -1;   /* (1080p) saida=1080, res_1080 */
 static int g_out_res;   /* (1440p/1080p) 1440 ou 1080: saida menor que 4K nesta sessao (0 = 4K). Antes g_out1440: (1440p) saida 2560x1440 nesta sessao: o motion blur fica desligado (rastros e chuviscos no carro, captura 06/12) */
 static int g_native;       /* o injetor achou o 1440p nativo ligado nesta sessao (tabela de modos em 2560x1440) */
 static int g_rb_hold;      /* 1440p: tabelas/listas sendo refeitas ou refazer falhou: frame gen em pausa ate um completo */
@@ -127,6 +128,7 @@ static int cfg_int(const char *l, const char *key, int *out) {
   *out = atoi(l + n + 1); return 1;
 }
 static void settings_load(void) {
+  { FILE *t = fopen("/data/lpz/tv_res.txt", "r"); if (t) { if (fscanf(t, "%d", &g_tv_res) != 1) g_tv_res = 0; fclose(t); } }   /* (06/12) Auto */
   FILE *c = fopen(CFG_PATH, "r"); int have_preset = 0, have_blur = 0;
   if (c) {
     char l[128]; int v;
@@ -151,7 +153,7 @@ static void settings_load(void) {
       if (cfg_int(l, "guard_fx", &v) && v >= 0 && v < 64) g_set.fx = v;
       if (cfg_int(l, "motion_blur", &v) && v >= 0 && v < 4) { g_set.blur = v; have_blur = 1; }
       if (cfg_int(l, "preset_v3", &v) && v >= 0 && v < NPRESET) { g_set.preset = v; have_preset = 1; }   /* (a chave antiga "preset" tinha outra numeracao: ignorada) */
-      if (cfg_int(l, "saida", &v)) g_saida = v == 1440 || v == 1080 ? v : 0;   /* (1440p/1080p) */
+      if (cfg_int(l, "saida", &v)) g_saida = v == 1440 || v == 1080 || v == -1 ? v : 0;   /* (1440p/1080p) -1 = Auto (o padrao, sem a chave) */
       if (cfg_int(l, "res_1080", &v)) g_res1080 = v;
       if (cfg_int(l, "nativo", &v)) g_nativo = v != 0;
       if (cfg_int(l, "res_1440", &v)) g_res1440 = v;
@@ -178,7 +180,7 @@ static void settings_save(void) {
     fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nno_vignette=%d\nweather_fix=%d\nnetwork=%d\n",
             g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], !g_set.gfx, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_no_vig, g_weather, g_network);
     /* (1440p) o arquivo e reescrito inteiro: as chaves do 1440p voltam como estavam (saida so se ligada) */
-    if (g_saida) fprintf(c, "saida=%d\n", g_saida);
+    fprintf(c, "saida=%d\n", g_saida);   /* (06/12) sempre: -1 Auto, 0 4K, 1440, 1080 */
     if (g_nativo >= 0) fprintf(c, "nativo=%d\n", g_nativo);
     if (g_res1440 >= 0) fprintf(c, "res_1440=%d\n", g_res1440);
     if (g_res1080 >= 0) fprintf(c, "res_1080=%d\n", g_res1080);
@@ -225,13 +227,13 @@ static const char *gen_name(void) { return g_set.modo == 7 ? "MihawkGen" : g_set
 static const char *BLUR_NAME[] = {"Off", "Low", "Medium", "High"};
 #define FX_PERF 49u   /* legenda + zona + sem conferencia geral */
 #define FX_FULL 23u   /* (0026) Image fixes "Full" = as do Balanced */
-#define FXWORD() (g_hdr_now && (g_hdr_novec || !g_hdr_guard) ? (g_hdr_guard ? (0x40000000u | FX_PERF) : 0x80000000u) : ((uint32_t)g_set.fx | ((uint32_t)(blur_off_why() ? 0 : g_set.blur) << 8)))   /* HDR: so Performance, sem vetores, sem blur; hdr_guard=0: gerador puro */
+#define FXWORD() (g_hdr_now && (g_hdr_novec || !g_hdr_guard) ? (g_hdr_guard ? (0x40000000u | FX_PERF) : 0x80000000u) : ((uint32_t)g_set.fx))   /* (06/12, usuario) motion blur removido: bits 8-9 sempre 0 */   /* HDR: so Performance, sem vetores, sem blur; hdr_guard=0: gerador puro */
 static int g_menu_open, g_sel, g_page;
 static char g_player_id[12] = "------";   /* ID fixo deste console (aparece no menu e vai no report) */
 static int g_report_req;   /* "Report a problem" pedido no menu (o laco principal envia) */
 static int g_ovmenu, g_ov_ready, g_ov_dirty;   /* menu bonito (modos com Guard): ativo / imagem enviada / redesenhar */
 static char g_h1[64], g_h2[64]; static int g_hwarn;   /* explicacao do item selecionado (2 linhas) */
-static int item_hidden(int page, int i) { return (g_ovmenu && (page ? i == AV_BACK : i == IT_CLOSE)) || (page && (i == AV_BLUR || i == AV_FIX) && HDR_LIM) || (page && i == AV_HDR) || (page && i == AV_NAT && !g_ovmenu); }   /* (1440p) o item so existe no painel (o menu de texto nao tem linha livre) */   /* HDR: funciona sozinho (so avisa); sem opcao no menu */   /* no painel, o rodape ja diz Close/Back */
+static int item_hidden(int page, int i) { return (page && i == AV_BLUR) || (g_ovmenu && (page ? i == AV_BACK : i == IT_CLOSE)) || (page && (i == AV_BLUR || i == AV_FIX) && HDR_LIM) || (page && i == AV_HDR) || (page && i == AV_NAT && !g_ovmenu); }   /* (1440p) o item so existe no painel (o menu de texto nao tem linha livre) */   /* HDR: funciona sozinho (so avisa); sem opcao no menu */   /* no painel, o rodape ja diz Close/Back */
 static char g_msg[64];
 
 static void ui_build(void) {
@@ -265,7 +267,6 @@ static void ui_build(void) {
   } else {
     snprintf(v, sizeof v, "%d%%%s", RES_VAL[g_set.res], g_set.res != g_res_boot ? " (restart)" : "");
     ui_item(1, g_sel == AV_FIX, "Image fixes", HDR_LIM ? "Light (HDR)" : g_set.fx == (int)FX_FULL ? "Full" : g_set.fx == (int)FX_PERF ? "Light" : "Custom");
-    ui_item(2, g_sel == AV_BLUR, "Motion blur", HDR_LIM ? "Off (HDR)" : blur_off_why() ? blur_off_why() : BLUR_NAME[g_set.blur]);
     ui_item(3, g_sel == AV_SHARP, "Sharpness", SHARP_NAME[g_set.sharp]);
     ui_item(4, g_sel == AV_RES, "Render resolution", v);
     ui_item(5, g_sel == AV_FILA, "Input lag", g_set.fila == 3 ? "Smoother" : g_set.fila ? "Lower lag" : "Unlimited");
@@ -289,7 +290,7 @@ static void ui_build(void) {
     case AV_HDR: h1 = "With PS5 HDR on: 60 FPS, fewer fixes."; h2 = "Turn PS5 HDR off for the best image."; break;
     case AV_CMENU: h1 = "Hold these buttons to open this menu."; h2 = "L3+R3 options avoid L1+R1 (cheat codes)."; break;
     case AV_GFX: h1 = "Lighter shadows and fog: smoother 60 FPS."; h2 = "Turn off if another patch sets graphics."; break;
-    case AV_NAT: h1 = "Pick your TV: 4K, 1440p or 1080p."; h2 = "Lower = lighter. Needs a game restart."; break;
+    case AV_NAT: h1 = "Auto: what your PS5 sends to the TV."; h2 = "Lower = lighter. Needs a game restart."; break;
     case AV_REPORT: h1 = "Only if something went wrong: sends the LPZ log."; { static char idl[48]; snprintf(idl, sizeof idl, "Your ID: %s  (tell it to the dev)", g_player_id); h2 = idl; } break;
     case AV_BACK: h1 = "Back to the main page."; break;
     }
@@ -325,7 +326,7 @@ static void menu_view(struct md_view *v) {
     if (HDR_LIM) {   /* HDR: so o Performance existe (as outras correcoes e o blur precisam dos vetores do jogo) */
       ROW(MD_PRESET, g_sel == IT_PRESET, 0, 1, 0, 0, 0, "Performance", 0);
       ROW(MD_DESC, 0, 0, 0, 0, 0, 0, "HDR mode: character + subtitle fix.", 0);
-      ROW(MD_DESC, 0, 0, 0, 0, 0, 0, "Balanced and motion blur need SDR.", 0);
+      ROW(MD_DESC, 0, 0, 0, 0, 0, 0, "Balanced needs SDR.", 0);
       ROW(MD_GAP, 0, 0, 40, 0, 0, 0, 0, 0);
     } else {
       ROW(MD_PRESET, g_sel == IT_PRESET, 0, (int8_t)nvis, (int8_t)kvis, 0, 0, pr->name, 0);
@@ -341,7 +342,6 @@ static void menu_view(struct md_view *v) {
     ROW(MD_HEADER, 0, 1, 0, 0, 0, 0, "More settings", LPZ_VERSION);   /* (0026) cabecalho baixo (on = 1) */
     if (!HDR_LIM) {
       ROW(MD_VALUE, g_sel == AV_FIX, 0, 0, 0, 0, 0, "Image fixes", g_set.fx == (int)FX_FULL ? "Full" : g_set.fx == (int)FX_PERF ? "Light" : "Custom");
-      ROW(MD_VALUE, g_sel == AV_BLUR, 0, 3, (int8_t)((blur_off_why() ? 0 : g_set.blur) - 1), (uint8_t)!!blur_off_why(), 0, "Motion blur", blur_off_why() ? blur_off_why() : BLUR_NAME[g_set.blur]);
     }
     snprintf(val[1], sizeof val[1], "%s", g_set.sharp ? (char[2]){(char)('0' + g_set.sharp), 0} : "Off");
     ROW(MD_VALUE, g_sel == AV_SHARP, 0, NSHARP - 1, (int8_t)(g_set.sharp - 1), 0, 0, "Sharpness", val[1]);
@@ -352,7 +352,8 @@ static void menu_view(struct md_view *v) {
       snprintf(val[0], sizeof val[0], "%dx%d", 2560 * nr / 100, 1440 * nr / 100); }
     ROW(MD_VALUE, g_sel == AV_RES, 0, 2, (int8_t)(RES_VAL[g_set.res] > 50 ? 1 : 0), 0, (uint8_t)(g_set.res != g_res_boot || RES_VAL[g_set.res] <= 50), "Render resolution", val[0]);
     /* (1440p/1080p) Output resolution: 4K (padrao), 1440p, 1080p; vale depois de reiniciar o jogo (laranja ate la) */
-    snprintf(val[2], sizeof val[2], "%s%s", g_saida == 1080 ? "1080p" : g_saida == 1440 ? "1440p" : "4K", g_saida != g_saida_boot ? " (restart)" : "");
+    { const char *tv = g_tv_res == 1440 ? "Auto (1440p)" : g_tv_res == 1080 || g_tv_res == 720 ? "Auto (1080p)" : g_tv_res == 2160 ? "Auto (4K)" : "Auto";
+      snprintf(val[2], sizeof val[2], "%s%s", g_saida == -1 ? tv : g_saida == 1080 ? "1080p" : g_saida == 1440 ? "1440p" : "4K", g_saida != g_saida_boot ? " (restart)" : ""); }
     ROW(MD_VALUE, g_sel == AV_NAT, 0, 0, 0, 0, (uint8_t)(g_saida != g_saida_boot), "Output resolution", val[2]);
     ROW(MD_GAP, 0, 0, 24, 0, 0, 0, 0, 0);
     ROW(MD_VALUE, g_sel == AV_FILA, 0, 0, 0, 0, 0, "Input lag", g_set.fila == 3 ? "Smoother" : g_set.fila ? "Lower lag" : "Unlimited");
@@ -419,8 +420,8 @@ static void menu_change(int page, int sel, uint32_t pressed) {
   case AV_FPS: g_set.fps = !g_set.fps; break;
   case AV_WEATHER: g_weather = !g_weather; if (g_weather != g_weather_boot) snprintf(g_msg, sizeof g_msg, "  Weather fix applies after game restart"); break;
   case AV_VIG: g_no_vig = !g_no_vig; if (g_no_vig != g_vig_boot) snprintf(g_msg, sizeof g_msg, "  Vignette applies after game restart"); break;
-  case AV_NAT: { static const int OUTS[3] = {0, 1440, 1080}; int k = g_saida == 1080 ? 2 : g_saida == 1440 ? 1 : 0;   /* (1080p) 4K -> 1440p -> 1080p */
-    g_saida = OUTS[(k + 3 + d) % 3]; if (g_saida == 1440) g_nativo = 1; }   /* (1440p) liga com a tabela de modos (nativo); 1080p e sempre nativo */
+  case AV_NAT: { static const int OUTS[4] = {-1, 0, 1440, 1080}; int k = g_saida == -1 ? 0 : g_saida == 1080 ? 3 : g_saida == 1440 ? 2 : 1;   /* (06/12) Auto -> 4K -> 1440p -> 1080p */
+    g_saida = OUTS[(k + 4 + d) % 4]; if (g_saida == 1440) g_nativo = 1; }   /* (1440p) liga com a tabela de modos (nativo); 1080p e sempre nativo */
     if (g_saida != g_saida_boot) snprintf(g_msg, sizeof g_msg, "  Output resolution applies after game restart"); break;
   case AV_HDR: g_hdr_opt = !g_hdr_opt; snprintf(g_msg, sizeof g_msg, "  HDR option applies after game restart"); break;
   case AV_CMENU: g_set.c_menu = (g_set.c_menu + NCOMBOS + d) % NCOMBOS;

@@ -391,6 +391,18 @@ for k in kernels:
         if 's_endpgm' in line: break
     assert idx * 4 == len(k['code']), (k['sid'], idx * 4, len(k['code']))
     code += k['code']
+# (06/12) LSFG_EXTRA=a.pack,b.pack: os pacotes de 1440p/1080p vao dentro do codigo deste (4K), depois do codigo de verdade.
+# O LPZ antigo carrega este pacote como sempre (o codigo a mais nao e usado); o novo acha as secoes pelo 'reserved' do cabecalho.
+EXTRA_PACKS = [x for x in os.environ.get('LSFG_EXTRA', '').split(',') if x]
+EXTRA_REL = 0
+if EXTRA_PACKS:
+    assert not OUTR, 'LSFG_EXTRA: so no pacote de 4K'
+    while len(code) % 4: code += b'\0'
+    EXTRA_REL = len(code)
+    for x in EXTRA_PACKS:
+        xb = open(x, 'rb').read(); assert xb[:8] == b'LPZPACK1' and struct.unpack_from('<I', xb, 12)[0] in (1440, 1080), x
+        code += xb
+        while len(code) % 4: code += b'\0'
 NPASS = len(passes)
 TABLE_SZ = 0x400 if QUALITY else 0x300
 NVAR = 3                                   # variantes de historico
@@ -452,7 +464,9 @@ if os.environ.get('LSFG_PACK', '0') == '1':   # pacote binario do pipe (o elf pu
         t = ''.join(b[0] for b in p['binds']).encode(); r = [b[1] for b in p['binds']] + [0] * (16 - len(p['binds'])); pu = (p.get('push', []) + [0] * 6)[:6]
         body += struct.pack('<4B2H16s16h6I', p['k'], p['mode'], len(p['binds']), p.get('cap', 0), p['gx'], p['gy'], t, *r, *[x & 0xffffffff for x in pu])
     body += b''.join(struct.pack('<I', x) for x in hipatch)
+    code_start = len(head) + len(al4(body)) + len(al4(bytes(consts)))
     body = al4(body) + al4(bytes(consts)) + al4(bytes(code))
+    if EXTRA_REL: head = head[:12] + struct.pack('<I', code_start + EXTRA_REL) + head[16:]   # reserved: onde comecam as outras secoes
     with open(os.path.join(HERE, 'lsfg_pipe_%s.pack' % N.lower()), 'wb') as pf: pf.write(head + body)
     print('pacote: %d bytes (cabecalho %d)' % (len(head) + len(body), len(head)))
 img_total = sum(im['size'] for im in images)
