@@ -105,8 +105,8 @@ static int g_native;       /* o injetor achou o 1440p nativo ligado nesta sessao
 static int g_rb_hold;      /* 1440p: tabelas/listas sendo refeitas ou refazer falhou: frame gen em pausa ate um completo */
 static int res_native_of(int pct) { int p = pct * 3 / 2; return p > 100 ? 100 : p; }   /* o mesmo tamanho de render de pct% do 4K */
 /* escala que o boot3 usou: nativo = res_1440 do config, senao a Render resolution da abertura x 1.5; sem nativo = 67 (2/3 do jogo) */
-static int res1440n_pct(void) { return g_res1440 >= 50 && g_res1440 <= 100 ? g_res1440 : res_native_of(RES_VAL[g_res_boot]); }
-static int res1440_pct(void) { return g_res1440 >= 50 && g_res1440 < 67 ? g_res1440 : 67; }
+__attribute__((unused)) static int res1440n_pct(void) { return g_res1440 >= 50 && g_res1440 <= 100 ? g_res1440 : res_native_of(RES_VAL[g_res_boot]); }
+__attribute__((unused)) static int res1440_pct(void) { return g_res1440 >= 50 && g_res1440 < 67 ? g_res1440 : 67; }
 
 #define CFG_PATH "/data/lpz/config.txt"
 
