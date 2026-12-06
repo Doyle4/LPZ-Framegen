@@ -30,5 +30,7 @@ for X in rcas ovmenu down4k; do glslangValidator -V $D $X.comp -o $T/$X.spv > /d
 c "$SRC/mihawk" rcas_1440   $T/rcas.spv 3,3 4 ""
 c "$SRC/mihawk" ovmenu_1440 $T/ovmenu.spv 3,7,7 0 ""
 c "$SRC/mihawk" down4k_1440 $T/down4k.spv 3,3 0 ""
+glslangValidator -V -DOVS=0.6667 overlay.comp -o $T/overlay.spv > /dev/null   # contador de FPS em 2/3 (pixels 4K -> 1440p)
+c "$SRC/mihawk" overlay_1440 $T/overlay.spv 3 12 ""
 c "$SRC/mihawk" down33 "$SRC/mihawk/nn_downsample.comp.spv" 1,3 8 "3,3"
 rm -rf "$T"

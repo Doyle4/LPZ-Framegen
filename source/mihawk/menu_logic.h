@@ -101,6 +101,7 @@ static int g_modo_saved = 0, g_fluxo_saved = 0;        /* modo/fluxo gravados: s
  * saida=1440) tambem troca a tabela de modos de video (o jogo ve uma tela 1440p); res_1440: escala da cena em 1440p
  * (nativo: % de 2560x1440, 50..100; sem nativo: % do 4K, 50..66). -1 = nao estava no arquivo */
 static int g_saida = 0, g_saida_boot = 0, g_nativo = -1, g_res1440 = -1, g_saida_cb = -1, g_ui1440 = -1;
+static int g_out1440;   /* (1440p) saida 2560x1440 nesta sessao: o motion blur fica desligado (rastros e chuviscos no carro, captura 06/12) */
 static int g_native;       /* o injetor achou o 1440p nativo ligado nesta sessao (tabela de modos em 2560x1440) */
 static int g_rb_hold;      /* 1440p: tabelas/listas sendo refeitas ou refazer falhou: frame gen em pausa ate um completo */
 static int res_native_of(int pct) { int p = pct * 3 / 2; return p > 100 ? 100 : p; }   /* o mesmo tamanho de render de pct% do 4K */
@@ -212,7 +213,7 @@ static const char *gen_name(void) { return g_set.modo == 7 ? "MihawkGen" : g_set
 static const char *BLUR_NAME[] = {"Off", "Low", "Medium", "High"};
 #define FX_PERF 49u   /* legenda + zona + sem conferencia geral */
 #define FX_FULL 23u   /* (0026) Image fixes "Full" = as do Balanced */
-#define FXWORD() (g_hdr_now && (g_hdr_novec || !g_hdr_guard) ? (g_hdr_guard ? (0x40000000u | FX_PERF) : 0x80000000u) : ((uint32_t)g_set.fx | ((uint32_t)g_set.blur << 8)))   /* HDR: so Performance, sem vetores, sem blur; hdr_guard=0: gerador puro */
+#define FXWORD() (g_hdr_now && (g_hdr_novec || !g_hdr_guard) ? (g_hdr_guard ? (0x40000000u | FX_PERF) : 0x80000000u) : ((uint32_t)g_set.fx | ((uint32_t)(g_out1440 ? 0 : g_set.blur) << 8)))   /* HDR: so Performance, sem vetores, sem blur; hdr_guard=0: gerador puro */
 static int g_menu_open, g_sel, g_page;
 static char g_player_id[12] = "------";   /* ID fixo deste console (aparece no menu e vai no report) */
 static int g_report_req;   /* "Report a problem" pedido no menu (o laco principal envia) */
@@ -252,7 +253,7 @@ static void ui_build(void) {
   } else {
     snprintf(v, sizeof v, "%d%%%s", RES_VAL[g_set.res], g_set.res != g_res_boot ? " (restart)" : "");
     ui_item(1, g_sel == AV_FIX, "Image fixes", HDR_LIM ? "Light (HDR)" : g_set.fx == (int)FX_FULL ? "Full" : g_set.fx == (int)FX_PERF ? "Light" : "Custom");
-    ui_item(2, g_sel == AV_BLUR, "Motion blur", HDR_LIM ? "Off (HDR)" : BLUR_NAME[g_set.blur]);
+    ui_item(2, g_sel == AV_BLUR, "Motion blur", HDR_LIM ? "Off (HDR)" : g_out1440 ? "Off (1440p)" : BLUR_NAME[g_set.blur]);
     ui_item(3, g_sel == AV_SHARP, "Sharpness", SHARP_NAME[g_set.sharp]);
     ui_item(4, g_sel == AV_RES, "Render resolution", v);
     ui_item(5, g_sel == AV_FILA, "Input lag", g_set.fila == 3 ? "Smoother" : g_set.fila ? "Lower lag" : "Unlimited");
@@ -328,7 +329,7 @@ static void menu_view(struct md_view *v) {
     ROW(MD_HEADER, 0, 1, 0, 0, 0, 0, "More settings", LPZ_VERSION);   /* (0026) cabecalho baixo (on = 1) */
     if (!HDR_LIM) {
       ROW(MD_VALUE, g_sel == AV_FIX, 0, 0, 0, 0, 0, "Image fixes", g_set.fx == (int)FX_FULL ? "Full" : g_set.fx == (int)FX_PERF ? "Light" : "Custom");
-      ROW(MD_VALUE, g_sel == AV_BLUR, 0, 3, (int8_t)(g_set.blur - 1), 0, 0, "Motion blur", BLUR_NAME[g_set.blur]);
+      ROW(MD_VALUE, g_sel == AV_BLUR, 0, 3, (int8_t)((g_out1440 ? 0 : g_set.blur) - 1), 0, 0, "Motion blur", g_out1440 ? "Off (1440p)" : BLUR_NAME[g_set.blur]);
     }
     snprintf(val[1], sizeof val[1], "%s", g_set.sharp ? (char[2]){(char)('0' + g_set.sharp), 0} : "Off");
     ROW(MD_VALUE, g_sel == AV_SHARP, 0, NSHARP - 1, (int8_t)(g_set.sharp - 1), 0, 0, "Sharpness", val[1]);
@@ -391,7 +392,7 @@ static void menu_change(int page, int sel, uint32_t pressed) {
   case IT_CLOSE: if (pressed & BT_CROSS) { g_menu_open = 0; settings_save(); } break;
   } else switch (sel) {
   case AV_FIX: if (HDR_LIM) snprintf(g_msg, sizeof g_msg, "  HDR: Light only"); else g_set.fx = g_set.fx == (int)FX_FULL ? (int)FX_PERF : (int)FX_FULL; break;
-  case AV_BLUR: if (HDR_LIM) snprintf(g_msg, sizeof g_msg, "  HDR: motion blur needs SDR"); else g_set.blur = (g_set.blur + 4 + d) % 4; break;
+  case AV_BLUR: if (g_out1440) snprintf(g_msg, sizeof g_msg, "  1440p: motion blur not available yet"); else if (HDR_LIM) snprintf(g_msg, sizeof g_msg, "  HDR: motion blur needs SDR"); else g_set.blur = (g_set.blur + 4 + d) % 4; break;
   case AV_RES: g_set.res = RES_VAL[g_set.res] == 50 ? 2 : 0;   /* 60% <-> 50% */
     if (g_set.res != g_res_boot) snprintf(g_msg, sizeof g_msg, "  Resolution applies after game restart");
     break;

@@ -28,6 +28,7 @@ static uint64_t g_blob_addr;
 #include "blob_off.h"
 #include "font_bin.h"
 #include "overlay_k.h"   /* (0019) contador de FPS novo */
+#include "overlay_k_1440.h"   /* (1440p) o mesmo contador em 2/3 (overlay.comp -DOVS) */
 #include "guard_k.h"     /* (0021) Guard com o HUD que muda a 60 FPS */
 #include "guard_k_1440.h" /* (1440p) o mesmo Guard compilado para a saida 2560x1440 */
 #ifndef MODE
@@ -616,16 +617,19 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
     remove("/data/lpz/modo_em_teste");   /* recusa de proposito: nao e queda (a protecao nao deve trocar de modo) */
     return 0; }
   /* (0019) contador novo: o codigo vai num espaco livre da alocacao (depois da fonte; senao, a sobra da area de codigo) */
-  static uint32_t ovk[sizeof OVK_CODE / 4];
+  static uint32_t ovk[(sizeof OVK_CODE > sizeof OVK1440_CODE ? sizeof OVK_CODE : sizeof OVK1440_CODE) / 4];
+  const size_t ovk_len = GDK_IS1440() ? sizeof OVK1440_CODE : sizeof OVK_CODE;   /* (1440p) */
   g_ovk = -1;
   for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_ov(&g_lp->passes[i])) { g_ovk = g_lp->passes[i].k; break; }
   if (g_ovk >= 0) {
     uint64_t a = (g_lp->off_ui + 4096 + FONT_LEN + 255) & ~255ULL, lim = g_lp->off_images;
     if (s->pipe_kind == 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;                   /* MihawkGen: as listas duplas ficam ali */
-    if (a + sizeof OVK_CODE > lim) { a = ((uint64_t)g_lp->code_len + 255) & ~255ULL; lim = g_lp->off_tables; }
-    if (a + sizeof OVK_CODE <= lim) {
-      memcpy(ovk, OVK_CODE, sizeof ovk);
-      for (unsigned j = 0; j < sizeof OVK_HI / 2; j++) ovk[OVK_HI[j]] = (ovk[OVK_HI[j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu);
+    if (a + ovk_len > lim) { a = ((uint64_t)g_lp->code_len + 255) & ~255ULL; lim = g_lp->off_tables; }
+    if (a + ovk_len <= lim) {
+      const uint32_t *oc = GDK_IS1440() ? OVK1440_CODE : OVK_CODE; const uint16_t *oh = GDK_IS1440() ? OVK1440_HI : OVK_HI;
+      unsigned nh = GDK_IS1440() ? sizeof OVK1440_HI / 2 : sizeof OVK_HI / 2;
+      memcpy(ovk, oc, ovk_len);
+      for (unsigned j = 0; j < nh; j++) ovk[oh[j]] = (ovk[oh[j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu);
       g_ovk_off = a;
     } else g_ovk = -1;
   }
@@ -639,7 +643,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_guard(&g_lp->passes[i])) { g_gdk = g_lp->passes[i].k; break; }
   if (g_gdk >= 0 && (g_lp->kernels[g_gdk].npush != 2 || g_lp->kernels[g_gdk].scratch || ((g_lp->kernels[g_gdk].rsrc2 >> 1) & 31) != ((GDK_SEL(R2) >> 1) & 31))) g_gdk = -1;
   if (g_gdk >= 0 && g_ovk >= 0) {
-    uint64_t a = (g_ovk_off + sizeof OVK_CODE + 255) & ~255ULL, lim = g_lp->off_images;
+    uint64_t a = (g_ovk_off + ovk_len + 255) & ~255ULL, lim = g_lp->off_images;
     if (s->pipe_kind == 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;
     if (g_ovk_off < g_lp->off_tables) lim = g_lp->off_tables;                       /* o contador foi para a sobra do codigo */
     if (a + gdk_len <= lim) {
@@ -674,7 +678,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   static uint8_t zero[0x10000];
   int ok = !big &&
            upload(pid, g_va, code, g_lp->code_len, f, "codigo") == 0 &&
-           (g_ovk < 0 || upload(pid, g_va + g_ovk_off, ovk, sizeof ovk, f, "contador") == 0) &&
+           (g_ovk < 0 || upload(pid, g_va + g_ovk_off, ovk, ovk_len, f, "contador") == 0) &&
            (g_gdk < 0 || upload(pid, g_va + g_gdk_off, gdk, gdk_len, f, "guard") == 0) &&
            upload(pid, g_va + g_lp->off_tables, tables, tbl_bytes, f, "tabelas") == 0 &&
            upload(pid, g_va + g_lp->off_mark, zero, 0x1000, f, "marcas") == 0 &&
@@ -1172,7 +1176,7 @@ int main(void) {
     if (kernel_proc_copyout(pid, BASE + 0xe7bba84, &ow, 4) || kernel_proc_copyout(pid, BASE + 0xe7bba88, &oh, 4)) ow = oh = 0;
     fprintf(f, "saida do jogo (swapchain): %ux%u\n", ow, oh);
     if (ow == 2560 && oh == 1440) {
-      lp_set_output(ow, oh); fprintf(f, "saida 1440p: pipes de 2560x1440 (MihawkGen + Guard)\n");
+      lp_set_output(ow, oh); g_out1440 = 1; fprintf(f, "saida 1440p: pipes de 2560x1440 (MihawkGen + Guard); motion blur desligado\n");
       if (!lp_out_ok(want_kind())) {   /* (6cfa5c0, so a parte do modo) modo gravado sem pipe 1440p: roda o MihawkGen + Guard */
         fprintf(f, "modo %d sem pipe 1440p: fica o MihawkGen + Guard nesta sessao\n", g_set.modo); g_set.modo = 7; }
       uint32_t mt[2] = {0, 0};   /* boot3 nativo: a constante da tabela de modos de video {3840,2160} virou {2560,1440} */
@@ -1451,6 +1455,7 @@ int main(void) {
         fprintf(f, "modo %u sem pipe para a saida %ux%u: fica o modo %u\n", want_kind(), g_out_w, g_out_h, s.pipe_kind);
         g_set.modo = s.pipe_kind <= 9 ? K2M0[s.pipe_kind] : 7;
         snprintf(g_msg, sizeof g_msg, "  Not at 1440p: %s", MODO_NAME[g_set.modo]); ui_push(pid);
+        notify("LPZ: Lossless needs 4K output - turn off Native 1440p (restart) to use it");
       }
       if (s.stage == 5 && want_kind() != s.pipe_kind && !g_menu_open) {   /* so depois de fechar o menu: nada de modos no caminho */
         guard_set(want_kind());   /* troca de modo pelo menu: desmonta e monta o outro */
