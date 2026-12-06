@@ -8,21 +8,32 @@
 #include "../lsfg/lsfg_types.h"
 static const struct lp_pipe LP50, LP65, LP75, LQ50, LPCAP, VGP, LH50;
 static struct lp_pipe LG50;   /* Lossless + Guard: vazio ate o pacote do jogador ser carregado (lp_pack_load) */
-/* Carrega /data/lpz/lossless.pack (gerado no PC a partir do Lossless.dll do proprio jogador). 1 = pronto. */
-static int lp_pack_load(const char *path, char *why, size_t whysz) {
+/* Carrega /data/lpz/lossless.pack (gerado no PC a partir do Lossless.dll do proprio jogador). 1 = pronto.
+ * (06/12) o arquivo pode ter varias secoes seguidas, cada uma um pacote inteiro (cabecalho + corpo) para uma saida:
+ * reserved = altura da saida (0 = 4K; pacotes antigos tem so a de 4K). 'res' escolhe a secao (0, 1440 ou 1080). */
+static unsigned char *g_pack_buf;   /* o pipe aponta para dentro dele: liberado so ao carregar de novo */
+static int lp_pack_load(const char *path, char *why, size_t whysz, uint32_t res) {
   FILE *pf = fopen(path, "rb"); if (!pf) { snprintf(why, whysz, "no file"); return 0; }
   fseek(pf, 0, SEEK_END); long sz = ftell(pf); fseek(pf, 0, SEEK_SET);
   if (sz < (long)sizeof(struct lp_pack_head) || sz > (8 << 20)) { fclose(pf); snprintf(why, whysz, "bad size %ld", sz); return 0; }
   unsigned char *b = malloc((size_t)sz); if (!b || fread(b, 1, (size_t)sz, pf) != (size_t)sz) { fclose(pf); free(b); snprintf(why, whysz, "read error"); return 0; }
   fclose(pf);
-  struct lp_pack_head h; memcpy(&h, b, sizeof h);
-  if (memcmp(h.magic, LPZ_PACK_MAGIC, 8)) { free(b); snprintf(why, whysz, "not a Lossless pack"); return 0; }
-  if (h.abi != LPZ_PACK_ABI) { free(b); snprintf(why, whysz, "pack version %u, this LPZ needs %u", h.abi, LPZ_PACK_ABI); return 0; }
+  memset(&LG50, 0, sizeof LG50); free(g_pack_buf); g_pack_buf = 0;
+  struct lp_pack_head h; uint64_t at = 0, need = 0; int found = 0, nsec = 0;
   #define AL4(x) (((x) + 3u) & ~3u)
-  uint64_t need = sizeof h + (uint64_t)h.nkernels * sizeof(struct lp_kernel) + (uint64_t)h.nimages * sizeof(struct lp_image) + (uint64_t)h.npasses * sizeof(struct lp_pass)
-                  + AL4((uint64_t)h.nhipatch * 4) + AL4((uint64_t)h.consts_len) + AL4((uint64_t)h.code_len);
-  if (!h.nkernels || !h.npasses || h.nkernels > 256 || h.nimages > 4096 || h.npasses > 4096 || need != (uint64_t)sz || h.total > (160ULL << 20)) { free(b); snprintf(why, whysz, "corrupt pack"); return 0; }
-  unsigned char *q = b + sizeof h;
+  while (at + sizeof h <= (uint64_t)sz) {   /* secoes seguidas ate o fim do arquivo */
+    memcpy(&h, b + at, sizeof h);
+    if (memcmp(h.magic, LPZ_PACK_MAGIC, 8)) { free(b); snprintf(why, whysz, nsec ? "corrupt pack (section %d)" : "not a Lossless pack", nsec); return 0; }
+    if (h.abi != LPZ_PACK_ABI) { free(b); snprintf(why, whysz, "pack version %u, this LPZ needs %u", h.abi, LPZ_PACK_ABI); return 0; }
+    need = sizeof h + (uint64_t)h.nkernels * sizeof(struct lp_kernel) + (uint64_t)h.nimages * sizeof(struct lp_image) + (uint64_t)h.npasses * sizeof(struct lp_pass)
+           + AL4((uint64_t)h.nhipatch * 4) + AL4((uint64_t)h.consts_len) + AL4((uint64_t)h.code_len);
+    if (!h.nkernels || !h.npasses || h.nkernels > 256 || h.nimages > 4096 || h.npasses > 4096 || at + need > (uint64_t)sz || h.total > (160ULL << 20)) { free(b); snprintf(why, whysz, "corrupt pack"); return 0; }
+    nsec++;
+    if (h.reserved == res) { found = 1; break; }
+    at += need;
+  }
+  if (!found) { free(b); snprintf(why, whysz, res ? "no %up part: make a new lossless.pack" : "no 4K part", res); return 0; }
+  unsigned char *q = b + at + sizeof h;
   LG50.kernels = (const struct lp_kernel *)q; q += h.nkernels * sizeof(struct lp_kernel);
   LG50.images = (const struct lp_image *)q;   q += h.nimages * sizeof(struct lp_image);
   LG50.passes = (const struct lp_pass *)q;    q += h.npasses * sizeof(struct lp_pass);
@@ -37,7 +48,8 @@ static int lp_pack_load(const char *path, char *why, size_t whysz) {
   LG50.off_scratch = h.off_scratch; LG50.scr_waves = h.scr_waves; LG50.scr_wave = h.scr_wave; LG50.quality = h.quality;
   for (int i = 0; i < 8; i++) LG50.cap_img[i] = h.cap_img[i];
   LG50.cap_w = h.cap_w; LG50.cap_h = h.cap_h; LG50.cap_x = h.cap_x; LG50.cap_y = h.cap_y; LG50.need_ext = h.need_ext;
-  snprintf(why, whysz, "ok: %u kernels, %u passes, %u bytes of code, %llu MiB", h.nkernels, h.npasses, h.code_len, (unsigned long long)(h.total >> 20));
+  snprintf(why, whysz, "ok: %s, %u kernels, %u passes, %u bytes of code, %llu MiB", res == 1080 ? "1080p" : res == 1440 ? "1440p" : "4K", h.nkernels, h.npasses, h.code_len, (unsigned long long)(h.total >> 20));
+  g_pack_buf = b;
   return 1;   /* (o buffer fica alocado: o pipe aponta para dentro dele) */
 }
 #else
@@ -75,10 +87,10 @@ static void lp_set_output(uint32_t w, uint32_t h) {
   LP_PIPES[4] = lp_out_1440() ? &LPCAP1440 : lp_out_1080() ? &LPCAP1080 : &LPCAP;
   g_lp = LP_PIPES[8];
 }
-static int lp_out_ok(uint32_t kind) { return !lp_out_small() || kind == 9 || (kind == 5 && LP_PIPES[4]->npasses); }
+static int lp_out_ok(uint32_t kind) { return !lp_out_small() || (kind == 8 && LG50.npasses) || kind == 9 || (kind == 5 && LP_PIPES[4]->npasses); }
 /* Guard trocado em tempo real (0021): o pipe 1440p usa o Guard compilado para 2560x1440 (guard_k_1440.h), nunca o de 4K */
-#define GDK_IS1440() (g_lp == &MG1440)
-#define GDK_IS1080() (g_lp == &MG1080)   /* (1080p) Guard e contador compilados para 1920x1080 (GDK1080, OVK1080) */
+#define GDK_IS1440() lp_out_1440()   /* (06/12) na saida menor so rodam pipes dela (MihawkGen ou Lossless + Guard) */
+#define GDK_IS1080() lp_out_1080()   /* (1080p) Guard e contador compilados para 1920x1080 (GDK1080, OVK1080) */
 #define GDK_SEL(x) (GDK_IS1440() ? GDK1440_##x : GDK_IS1080() ? GDK1080_##x : GDK_##x)
 #define OVK_SEL(x) (GDK_IS1440() ? OVK1440_##x : GDK_IS1080() ? OVK1080_##x : OVK_##x)
 #define OUT_SZ(a) (GDK_IS1440() ? sizeof a##1440_CODE : GDK_IS1080() ? sizeof a##1080_CODE : sizeof a##_CODE)

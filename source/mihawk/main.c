@@ -594,7 +594,8 @@ static const char *g_why = "";   /* (0042) motivo curto para o aviso de parada *
  * os pipes de 60% (LH50, LG50, MG) ate 2304x1296, MG1440 ate a cena de fabrica 2/3 de uma saida 1440p (2560x1440), os outros 67% */
 static void ext_max(const struct lp_pipe *p, uint32_t *w, uint32_t *h) {
   int p60 = p == &LH50 || p == &LG50 || p == &MG;
-  *w = p == &MG1440 ? 2560u : p == &MG1080 ? 1920u : p60 ? 2304u : 2580u; *h = p == &MG1440 ? 1440u : p == &MG1080 ? 1080u : p60 ? 1296u : 1452u;   /* (1080p) a cena nativa ate 1920x1080 */
+  *w = p == &MG1440 ? 2560u : p == &MG1080 ? 1920u : p60 ? 2304u : 2580u; *h = p == &MG1440 ? 1440u : p == &MG1080 ? 1080u : p60 ? 1296u : 1452u;
+  if (p == &LG50 && lp_out_1440()) { *w = 2560u; *h = 1440u; } else if (p == &LG50 && lp_out_1080()) { *w = 1920u; *h = 1080u; }   /* (06/12) Lossless + Guard na saida menor */   /* (1080p) a cena nativa ate 1920x1080 */
 }
 static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   g_va = s->va; g_lp = LP_PIPES[s->pipe_kind - 1];
@@ -1153,7 +1154,7 @@ int main(void) {
   g_diag.prev_end = prev_end;   /* (0011) */
   if (prev_end >= 0) fprintf(f, "carga anterior: %s (log em LPZ_LOG_prev.txt)\n", prev_end ? "terminou normal" : "terminou no meio (queda, kernel panic, repouso ou console desligado)");
 #ifdef NO_LSFG
-  { char why[96]; g_has_lsfg = lp_pack_load("/data/lpz/lossless.pack", why, sizeof why); snprintf(g_pack_msg, sizeof g_pack_msg, "%s", why); }   /* Lossless do proprio jogador */
+  { char why[96]; g_has_lsfg = lp_pack_load("/data/lpz/lossless.pack", why, sizeof why, 0); snprintf(g_pack_msg, sizeof g_pack_msg, "%s", why); }   /* Lossless do proprio jogador */
 #endif
   settings_load(); player_id_load();
   if (!access(MODE_GUARD, F_OK)) {                     /* a ultima montagem de modo nao chegou aos 15 s: caiu */
@@ -1182,7 +1183,10 @@ int main(void) {
     fprintf(f, "saida do jogo (swapchain): %ux%u\n", ow, oh);
     if ((ow == 2560 && oh == 1440) || (ow == 1920 && oh == 1080)) {   /* (1080p) a mesma coisa para 1920x1080 */
       int r = (int)oh;
-      lp_set_output(ow, oh); g_out_res = r; fprintf(f, "saida %dp: pipes de %ux%u (MihawkGen + Guard); motion blur desligado\n", r, ow, oh);
+      lp_set_output(ow, oh); g_out_res = r; fprintf(f, "saida %dp: pipes de %ux%u; motion blur desligado\n", r, ow, oh);
+      if (g_has_lsfg) {   /* (06/12) Lossless + Guard: a secao do pacote para esta saida */
+        char why[96]; g_has_lsfg = lp_pack_load("/data/lpz/lossless.pack", why, sizeof why, (uint32_t)r); snprintf(g_pack_msg, sizeof g_pack_msg, "%s", why);
+        fprintf(f, "pacote do Lossless para %dp: %s\n", r, g_pack_msg); }
       if (!lp_out_ok(want_kind())) {   /* (6cfa5c0, so a parte do modo) modo gravado sem pipe nessa saida: roda o MihawkGen + Guard */
         fprintf(f, "modo %d sem pipe %dp: fica o MihawkGen + Guard nesta sessao\n", g_set.modo, r); g_set.modo = 7; }
       uint32_t mt[2] = {0, 0};   /* boot3 nativo: a constante da tabela de modos de video {3840,2160} virou o tamanho da saida */
@@ -1462,7 +1466,7 @@ int main(void) {
         fprintf(f, "modo %u sem pipe para a saida %ux%u: fica o modo %u\n", want_kind(), g_out_w, g_out_h, s.pipe_kind);
         g_set.modo = s.pipe_kind <= 9 ? K2M0[s.pipe_kind] : 7;
         snprintf(g_msg, sizeof g_msg, "  Not at %dp: %s", g_out_res, MODO_NAME[g_set.modo]); ui_push(pid);
-        notify("LPZ: Lossless needs 4K output - set Output resolution to 4K (restart) to use it");
+        notify(g_set.modo == 6 ? "LPZ: Lossless at this resolution needs a new lossless.pack (LPZ Lossless Builder)" : "LPZ: this mode needs 4K output - set Output resolution to 4K (restart)");
       }
       if (s.stage == 5 && want_kind() != s.pipe_kind && !g_menu_open) {   /* so depois de fechar o menu: nada de modos no caminho */
         guard_set(want_kind());   /* troca de modo pelo menu: desmonta e monta o outro */

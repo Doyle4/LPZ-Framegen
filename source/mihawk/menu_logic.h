@@ -289,7 +289,7 @@ static void ui_build(void) {
     case AV_HDR: h1 = "With PS5 HDR on: 60 FPS, fewer fixes."; h2 = "Turn PS5 HDR off for the best image."; break;
     case AV_CMENU: h1 = "Hold these buttons to open this menu."; h2 = "L3+R3 options avoid L1+R1 (cheat codes)."; break;
     case AV_GFX: h1 = "Lighter shadows and fog: smoother 60 FPS."; h2 = "Turn off if another patch sets graphics."; break;
-    case AV_NAT: h1 = "Pick your TV: 4K, 1440p or 1080p. Lower = sharper"; h2 = "and lighter (MihawkGen only). Needs a game restart."; break;
+    case AV_NAT: h1 = "Pick your TV: 4K, 1440p or 1080p."; h2 = "Lower = lighter. Needs a game restart."; break;
     case AV_REPORT: h1 = "Only if something went wrong: sends the LPZ log."; { static char idl[48]; snprintf(idl, sizeof idl, "Your ID: %s  (tell it to the dev)", g_player_id); h2 = idl; } break;
     case AV_BACK: h1 = "Back to the main page."; break;
     }
@@ -399,7 +399,8 @@ static void menu_change(int page, int sel, uint32_t pressed) {
   if (!page) switch (sel) {
   case IT_FG: g_set.fg = !g_set.fg; break;
   case IT_GEN:
-    if (!lossless_ready()) snprintf(g_msg, sizeof g_msg, "  Lossless needs your Lossless Scaling files");
+    if (!lossless_ready() && g_out_res && access("/data/lpz/lossless.pack", R_OK) == 0) snprintf(g_msg, sizeof g_msg, "  Lossless at %dp: make a new lossless.pack", g_out_res);
+    else if (!lossless_ready()) snprintf(g_msg, sizeof g_msg, "  Lossless needs your Lossless Scaling files");
     else { g_set.modo = g_set.modo == 6 ? 7 : 6; snprintf(g_msg, sizeof g_msg, "  Generator changes when the menu closes"); }
     break;
   case IT_PRESET: if (HDR_LIM) snprintf(g_msg, sizeof g_msg, "  HDR: Performance only");

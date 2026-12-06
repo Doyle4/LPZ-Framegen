@@ -39,7 +39,7 @@ VGDIR = os.path.join(HERE, '..', 'vg', 'out')
 S1440 = {k: k + '_' + (OUTR or '1440') for k in ('vg_maska', 'vg_maskb', 'vg_maskc', 'vg_guard', 'vg_blur', 'ovmenu', 'down4k')}
 for _k, _v in S1440.items(): EXTRA[_v] = EXTRA[_k]
 OK = (lambda k: S1440.get(k, k)) if OUT1440 else (lambda k: k)   # K() troca os nomes (os do MihawkGen: o mkpipe.py ja escolhe)
-assert not OUT1440 or os.environ.get('LSFG_MIHAWK', '0') == '1' or os.environ.get('LSFG_NONE', '0') == '1', 'LPZ_OUT=1440/1080: MihawkGen + Guard or capture only'
+assert not OUT1440 or GUARD or os.environ.get('LSFG_NONE', '0') == '1', 'LPZ_OUT=1440/1080: modes with Guard (MihawkGen or Lossless) or capture only'   # (06/12) Lossless + Guard tambem
 MH_NZ = {}                                   # kernels do MihawkGen: tamanho do grupo em z (conv)
 XPUSH = {}                                   # passe -> push fixos (ate 8 dwords) dos kernels do MihawkGen
 def kpath(sid, ext):
@@ -440,7 +440,7 @@ with open(os.path.join(HERE, 'lsfg_pipe_%s.h' % N.lower()), 'w', newline='\n') a
 if os.environ.get('LSFG_PACK', '0') == '1':   # pacote binario do pipe (o elf publico carrega de /data/lpz/lossless.pack)
     assert not WINIT, 'pacote: so pipes sem dados iniciais (Lossless)'
     def al4(b): return b + b'\0' * (-len(b) % 4)
-    head = struct.pack('<8sII', b'LPZPACK1', 2, 0)
+    head = struct.pack('<8sII', b'LPZPACK1', 2, int(OUTR or 0))   # (06/12) reserved = altura da saida (0 = 4K): o pacote pode ter uma secao por saida
     head += struct.pack('<6I', len(kernels), len(images), NPASS, len(hipatch), len(consts), len(code))
     head += struct.pack('<7Q', L['TABLES'], L['MARK'], L['CONST'], L['STREAM'], L['UI'], L['IMAGES'], L['TOTAL'])
     head += struct.pack('<6i', flow_w, flow_h, NULL, NVAR, TABLE_SZ, int(round(FLOW_SCALE * 100)))
