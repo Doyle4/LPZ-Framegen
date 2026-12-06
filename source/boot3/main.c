@@ -463,6 +463,7 @@ int main(void) {
   if (r == 1 && g_saida == 1440) notify(g_nativo ? "LPZ: game detected, native 1440p. 60 FPS turns on by itself after loading"
                                                  : "LPZ: game detected, 1440p output. 60 FPS turns on by itself after loading");
   else if (r == 1) notify("LPZ: game detected. 60 FPS turns on by itself after loading - just play");   /* (0042) */
+  else if (r == -2) notify_fail("LPZ: game reopened too fast for 60 FPS. Close it, wait 2 s, open again");   /* (0059) */
   else if (r != 0 && r != -8 && r != -9) notify_fail("LPZ: 60 FPS couldn't start. Restart the game to try again");   /* -8/-9 ja avisaram; 0 = o jogo fechou */
   return r == 1 ? 0 : 1;
 }

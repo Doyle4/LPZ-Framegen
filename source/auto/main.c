@@ -219,8 +219,9 @@ int main(void) {
     else {   /* (0035) o jogo acabou de fechar: o sistema ainda esta desmontando ele. Nada de payload novo nem notificacao
               * nesse meio. (0058) 3 s seguidos sem o jogo bastam (eram 10: quem reabria rapido ficava sem LPZ, o boot3 ja
               * achava o jogo aberto); e se o jogo reabrir nesse meio (outro pid), o boot3 vai na hora pegar a abertura */
-      for (int quiet = 0; quiet < 3; ) { pid_t g = find_game(); if (g > 0 && g != last_pid && !game_leaving(g)) break;
-        quiet = g > 0 ? 0 : quiet + 1; usleep(g > 0 ? 200000 : 1000000); }
+      /* (0059) no console: reabrindo em ~2 s o boot3 ainda chegava tarde (heap do jogo ja criado). Agora: o processo velho
+       * sumiu da lista -> meio segundo -> boot3 ja esperando (ele vigia a cada 1 ms) */
+      for (int i = 0; i < 5; i++) { pid_t g = find_game(); if (g > 0 && g != last_pid && !game_leaving(g)) break; usleep(100000); }
     }
     { FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q); }   /* (0042) boot3 sempre calado no "pronto": o aviso e o do launcher */
     remove("/data/lpz/boot3_avisou");                                       /* (0042) marca de falha ja avisada: vale so para este ciclo */
@@ -280,11 +281,10 @@ int main(void) {
       if (find_game() == pid && !game_leaving(pid) && !boot3_warned()) notify("LPZ: 60 FPS couldn't start. The game runs at 30 FPS - restart the game to try again");
     }
     /* 3. espera o jogo fechar */
-    while (find_game() == pid) idle(2);
+    while (find_game() == pid) { if (g_web_want) idle(1); else { heartbeat(); usleep(100000); } }   /* (0059) com a frame gen rodando (pagina com ela) nota o fechamento em 0,1 s (eram ate 2 s) */
     last_pid = pid;
     snprintf(line, sizeof line, "ciclo %d: jogo fechou", ciclo); logf2(line);
-    g_web_want = 1;
-    idle(2);
+    g_web_want = 1;   /* (0059) sem a espera de 2 s aqui: o boot3 tem que estar esperando antes de o jogo reabrir */
   }
   return 0;
 }
