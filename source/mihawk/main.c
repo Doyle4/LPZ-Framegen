@@ -776,6 +776,12 @@ static int ext_scan(pid_t pid, FILE *f) {
         uint32_t w = ((w2 & 0x3fff) << 2 | w1 >> 30) + 1, h = ((w2 >> 14) & 0x3fff) + 1;
         if (w < 1280 || h < 720 || w > 3840 || h > 2160 || (long)w * 9 - (long)h * 16 > (long)w / 8 || (long)h * 16 - (long)w * 9 > (long)w / 8) continue;
         uint64_t base = ((uint64_t)wv[i] << 8) | ((uint64_t)(w1 & 0xff) << 40);
+        /* (0056, do thegl0w, fork true-1440p b5834ca) palavras 6-7 tem que parecer de descritor: palavra 6 so bits 16-23
+         * (0x7b0000 / 0x6b0000 / 0x280000), palavra 7 zero ou os metadados de compressao logo depois da textura (ate 256 MB).
+         * Uma copia de 8 palavras com lixo depois das 6 primeiras e o bit 20 ligado substituia a certa (regra do HDR abaixo) e
+         * a GPU lia metadados de endereco errado. Nos reports: 10 de 113 sessoes escolheram um desses (quadradinhos, #79) */
+        { uint32_t w6 = wv[i + 6], w7 = wv[i + 7]; uint64_t meta = (uint64_t)(w7 & 0x00ffffffu) << 16;
+          if ((w6 & 0xff00ffffu) || (w7 && ((w7 & 0xff000000u) || meta <= base || meta - base > 0x10000000ULL))) continue; }
         int j; for (j = 0; j < nc; j++) if (c[j].base == base && c[j].fmt == fmt) { c[j].n++;
           /* (30/11, HDR) a mesma textura aparece com 2 descritores (palavra 6 = 0x7b0000 e 0x6b0000). Em SDR o 1o achado era
            * o 0x7b e os vetores vinham certos; em HDR o 1o e o 0x6b e vinham com lixo. Fica o que tem o bit 20. */
