@@ -29,8 +29,10 @@ static uint64_t g_blob_addr;
 #include "font_bin.h"
 #include "overlay_k.h"   /* (0019) contador de FPS novo */
 #include "overlay_k_1440.h"   /* (1440p) o mesmo contador em 2/3 (overlay.comp -DOVS) */
+#include "overlay_k_1080.h"   /* (1080p) o mesmo contador em 1/2 */
 #include "guard_k.h"     /* (0021) Guard com o HUD que muda a 60 FPS */
 #include "guard_k_1440.h" /* (1440p) o mesmo Guard compilado para a saida 2560x1440 */
+#include "guard_k_1080.h" /* (1080p) o mesmo Guard compilado para a saida 1920x1080 */
 #ifndef MODE
 #define MODE 1
 #endif
@@ -344,7 +346,7 @@ static uint32_t build_stream(uint32_t *w, int k, int foto, int solo) {
 }
 /* envio pela area de passagem: copyin na memoria comum, a rotina no jogo copia para a GPU */
 static uint64_t g_stg; static uint32_t g_seq;
-static int lp_out_1440(void);   /* (1440p) lsfg_build.h */
+static int lp_out_1440(void), lp_out_1080(void), lp_out_small(void);   /* (1440p/1080p) lsfg_build.h */
 /* (0040) a rotina ja parou (pedido de parada, tela do jogo mudou ou memoria devolvida): nada mais vai para o va/stg dela,
  * que podem ja ter sido devolvidos ao sistema e reaproveitados pelo jogo */
 static int fg_stopped(pid_t pid) {
@@ -365,7 +367,7 @@ static int upload(pid_t pid, uint64_t va, const void *src, uint64_t len, FILE *f
     int w = 0; uint32_t d = 0;
     for (; w < 1000; w++) { usleep(2000); kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, copy_done), &d, 4); if (d == seq) break; }   /* (0027) 2 ms */
     if (d != seq) rc = -2;
-    if (d != seq && lp_out_1440()) {   /* (1440p, do thegl0w e1d36a8) nenhum quadro rodou a copia em 2 s (o jogo travou): cancela o
+    if (d != seq && lp_out_small()) {   /* (1440p, do thegl0w e1d36a8) nenhum quadro rodou a copia em 2 s (o jogo travou): cancela o
                                         * pedido, senao uma copia atrasada poria os dados do PROXIMO envio no endereco deste */
       uint32_t dn = 0; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, copy_done), &dn, 4);
       kernel_proc_copyin(pid, &dn, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, copy_seq), 4); g_seq = dn;
@@ -592,7 +594,7 @@ static const char *g_why = "";   /* (0042) motivo curto para o aviso de parada *
  * os pipes de 60% (LH50, LG50, MG) ate 2304x1296, MG1440 ate a cena de fabrica 2/3 de uma saida 1440p (2560x1440), os outros 67% */
 static void ext_max(const struct lp_pipe *p, uint32_t *w, uint32_t *h) {
   int p60 = p == &LH50 || p == &LG50 || p == &MG;
-  *w = p == &MG1440 ? 2560u : p60 ? 2304u : 2580u; *h = p == &MG1440 ? 1440u : p60 ? 1296u : 1452u;
+  *w = p == &MG1440 ? 2560u : p == &MG1080 ? 1920u : p60 ? 2304u : 2580u; *h = p == &MG1440 ? 1440u : p == &MG1080 ? 1080u : p60 ? 1296u : 1452u;   /* (1080p) a cena nativa ate 1920x1080 */
 }
 static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   g_va = s->va; g_lp = LP_PIPES[s->pipe_kind - 1];
@@ -618,7 +620,8 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
     return 0; }
   /* (0019) contador novo: o codigo vai num espaco livre da alocacao (depois da fonte; senao, a sobra da area de codigo) */
   static uint32_t ovk[(sizeof OVK_CODE > sizeof OVK1440_CODE ? sizeof OVK_CODE : sizeof OVK1440_CODE) / 4];
-  const size_t ovk_len = GDK_IS1440() ? sizeof OVK1440_CODE : sizeof OVK_CODE;   /* (1440p) */
+  _Static_assert(sizeof OVK1080_CODE <= sizeof ovk, "OVK1080");
+  const size_t ovk_len = OUT_SZ(OVK);   /* (1440p/1080p) */
   g_ovk = -1;
   for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_ov(&g_lp->passes[i])) { g_ovk = g_lp->passes[i].k; break; }
   if (g_ovk >= 0) {
@@ -626,8 +629,8 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
     if (s->pipe_kind == 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;                   /* MihawkGen: as listas duplas ficam ali */
     if (a + ovk_len > lim) { a = ((uint64_t)g_lp->code_len + 255) & ~255ULL; lim = g_lp->off_tables; }
     if (a + ovk_len <= lim) {
-      const uint32_t *oc = GDK_IS1440() ? OVK1440_CODE : OVK_CODE; const uint16_t *oh = GDK_IS1440() ? OVK1440_HI : OVK_HI;
-      unsigned nh = GDK_IS1440() ? sizeof OVK1440_HI / 2 : sizeof OVK_HI / 2;
+      const uint32_t *oc = OVK_SEL(CODE); const uint16_t *oh = OVK_SEL(HI);
+      unsigned nh = OUT_NHI(OVK);
       memcpy(ovk, oc, ovk_len);
       for (unsigned j = 0; j < nh; j++) ovk[oh[j]] = (ovk[oh[j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu);
       g_ovk_off = a;
@@ -637,8 +640,9 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   /* (0021) Guard novo: logo depois do contador, no mesmo espaco livre; so se o passe e o kernel batem com o Guard v1.2.1 */
   /* (1440p) com o pipe 1440p o Guard trocado e o compilado para 2560x1440 (GDK1440), nunca o de 4K */
   static uint32_t gdk[(sizeof GDK_CODE > sizeof GDK1440_CODE ? sizeof GDK_CODE : sizeof GDK1440_CODE) / 4];
+  _Static_assert(sizeof GDK1080_CODE <= sizeof gdk, "GDK1080");
   const uint32_t *gdk_code = GDK_SEL(CODE); const uint16_t *gdk_hi = GDK_SEL(HI);
-  const size_t gdk_len = GDK_IS1440() ? sizeof GDK1440_CODE : sizeof GDK_CODE, gdk_nhi = GDK_IS1440() ? sizeof GDK1440_HI / 2 : sizeof GDK_HI / 2;
+  const size_t gdk_len = OUT_SZ(GDK), gdk_nhi = OUT_NHI(GDK);
   g_gdk = -1;
   for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_guard(&g_lp->passes[i])) { g_gdk = g_lp->passes[i].k; break; }
   if (g_gdk >= 0 && (g_lp->kernels[g_gdk].npush != 2 || g_lp->kernels[g_gdk].scratch || ((g_lp->kernels[g_gdk].rsrc2 >> 1) & 31) != ((GDK_SEL(R2) >> 1) & 31))) g_gdk = -1;
@@ -652,7 +656,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
       g_gdk_off = a;
     } else g_gdk = -1;
   } else g_gdk = -1;
-  fprintf(f, "Guard: %s%s\n", g_gdk >= 0 ? "novo (HUD que muda a 60 FPS)" : "o do pacote", g_gdk >= 0 && GDK_IS1440() ? ", 1440p" : "");
+  fprintf(f, "Guard: %s%s\n", g_gdk >= 0 ? "novo (HUD que muda a 60 FPS)" : "o do pacote", g_gdk >= 0 && GDK_IS1440() ? ", 1440p" : g_gdk >= 0 && GDK_IS1080() ? ", 1080p" : "");
   uint64_t tbl_bytes = 2ULL * LP_NVAR * g_lp->npasses * (uint64_t)g_lp->table_sz;
   uint8_t *code = malloc(g_lp->code_len), *tables = calloc(1, tbl_bytes), *streams = calloc(1, 8 * MH_STREAM_SLOT);
   if (!code || !tables || !streams) { free(code); free(tables); free(streams); return 0; }
@@ -940,7 +944,7 @@ static int lsfg_rebuild(pid_t pid, FILE *f, struct mh_state *s) {
    * No nativo as candidatas a HUD mudam quase toda busca (p29 t=120: GPU parou no vg_ext logo depois das tabelas, o jogo
    * fechou). Pausa antes: a lista "so o jogo" nao usa esses descritores; depois de 3 dela, nenhuma lista normal esta
    * rodando. Envio que falhar deixa a frame gen em pausa (g_rb_hold) e o laco tenta de novo; volta so com um completo. */
-  if (lp_out_1440() && s->stage == 5) {
+  if (lp_out_small() && s->stage == 5) {
     int32_t z = 0; uint32_t s0 = 0, s1 = 0; int i;
     kernel_proc_copyin(pid, &z, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, fg_on), 4); g_rb_hold = 1;
     kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, solo_frames), &s0, 4);
@@ -1079,9 +1083,10 @@ static void enforce_needs(pid_t pid, FILE *f, uint64_t calls) {
   static const uint8_t RES_TAIL[13] = {0x89, 0x87, 0x90, 0x00, 0x00, 0x00, 0x89, 0x87, 0x94, 0x00, 0x00, 0x00, 0xc3};
   float fv = RES_VAL[g_res_boot] / 100.0f;
   uint8_t want[18]; want[0] = 0xb8; memcpy(want + 1, &fv, 4); memcpy(want + 5, RES_TAIL, 13);
-  /* (1440p) a escala que o boot3 usou: nativo = res1440n_pct (sempre escrita); saida 1440p sem nativo = res_1440 abaixo de
+  /* (1440p/1080p) a escala que o boot3 usou: nativo = res1440n_pct (sempre escrita); saida 1440p sem nativo = res_1440 abaixo de
    * 2/3, senao a do jogo (67 = original, nunca acima: 0.67 crashou) */
-  if (lp_out_1440() && g_native) { fv = res1440n_pct() / 100.0f; memcpy(want + 1, &fv, 4); }
+  if (lp_out_1080() && g_native) { fv = res1080n_pct() / 100.0f; memcpy(want + 1, &fv, 4); }   /* (1080p) a mesma conta do boot3 */
+  else if (lp_out_1440() && g_native) { fv = res1440n_pct() / 100.0f; memcpy(want + 1, &fv, 4); }
   else if (lp_out_1440()) { if (res1440_pct() >= 67) memcpy(want, RES_ORIG, 18); else { fv = res1440_pct() / 100.0f; memcpy(want + 1, &fv, 4); } }
   uint8_t cur[18]; int fix_mb[2] = {0, 0}, fix_res = 0;
   for (int i = 0; i < 2; i++) if (!kernel_proc_copyout(pid, BASE + MB_RVA[i], cur, 6) && !memcmp(cur, MB_ORIG, 6)) fix_mb[i] = 1;
@@ -1175,14 +1180,16 @@ int main(void) {
   { uint32_t ow = 0, oh = 0;
     if (kernel_proc_copyout(pid, BASE + 0xe7bba84, &ow, 4) || kernel_proc_copyout(pid, BASE + 0xe7bba88, &oh, 4)) ow = oh = 0;
     fprintf(f, "saida do jogo (swapchain): %ux%u\n", ow, oh);
-    if (ow == 2560 && oh == 1440) {
-      lp_set_output(ow, oh); g_out1440 = 1; fprintf(f, "saida 1440p: pipes de 2560x1440 (MihawkGen + Guard); motion blur desligado\n");
-      if (!lp_out_ok(want_kind())) {   /* (6cfa5c0, so a parte do modo) modo gravado sem pipe 1440p: roda o MihawkGen + Guard */
-        fprintf(f, "modo %d sem pipe 1440p: fica o MihawkGen + Guard nesta sessao\n", g_set.modo); g_set.modo = 7; }
-      uint32_t mt[2] = {0, 0};   /* boot3 nativo: a constante da tabela de modos de video {3840,2160} virou {2560,1440} */
-      g_native = !kernel_proc_copyout(pid, BASE + 0x9aaacc0, mt, 8) && mt[0] == 2560 && mt[1] == 1440;
-      fprintf(f, "tabela de modos de video: %ux%u (%s)\n", mt[0], mt[1], g_native ? "1440p nativo: HUD e pos em 2560x1440" : "tela 4K: HUD e pos em 4K");
-      if (g_native) fprintf(f, "escala da cena (1440p nativo): %d%% = %dx%d\n", res1440n_pct(), 2560 * res1440n_pct() / 100, 1440 * res1440n_pct() / 100);
+    if ((ow == 2560 && oh == 1440) || (ow == 1920 && oh == 1080)) {   /* (1080p) a mesma coisa para 1920x1080 */
+      int r = (int)oh;
+      lp_set_output(ow, oh); g_out_res = r; fprintf(f, "saida %dp: pipes de %ux%u (MihawkGen + Guard); motion blur desligado\n", r, ow, oh);
+      if (!lp_out_ok(want_kind())) {   /* (6cfa5c0, so a parte do modo) modo gravado sem pipe nessa saida: roda o MihawkGen + Guard */
+        fprintf(f, "modo %d sem pipe %dp: fica o MihawkGen + Guard nesta sessao\n", g_set.modo, r); g_set.modo = 7; }
+      uint32_t mt[2] = {0, 0};   /* boot3 nativo: a constante da tabela de modos de video {3840,2160} virou o tamanho da saida */
+      g_native = !kernel_proc_copyout(pid, BASE + 0x9aaacc0, mt, 8) && mt[0] == ow && mt[1] == oh;
+      fprintf(f, "tabela de modos de video: %ux%u (%s)\n", mt[0], mt[1], g_native ? "nativo: HUD e pos do tamanho da saida" : "tela 4K: HUD e pos em 4K");
+      int np = r == 1080 ? res1080n_pct() : res1440n_pct();
+      if (g_native) fprintf(f, "escala da cena (%dp nativo): %d%% = %ux%u\n", r, np, ow * np / 100, oh * np / 100);
     } }
   /* (0060) pedido do usuario: o aviso "game detected" sai na abertura do jogo e o PS5 quase nunca mostra (tela de inicio);
    * ate o "60 FPS ON" nao havia nada. Este sai ~10 s depois, ja nas telas de carregamento */
@@ -1454,8 +1461,8 @@ int main(void) {
         static const int K2M0[] = {0, 1, 1, 1, 2, 4, 3, 5, 6, 7};
         fprintf(f, "modo %u sem pipe para a saida %ux%u: fica o modo %u\n", want_kind(), g_out_w, g_out_h, s.pipe_kind);
         g_set.modo = s.pipe_kind <= 9 ? K2M0[s.pipe_kind] : 7;
-        snprintf(g_msg, sizeof g_msg, "  Not at 1440p: %s", MODO_NAME[g_set.modo]); ui_push(pid);
-        notify("LPZ: Lossless needs 4K output - turn off Native 1440p (restart) to use it");
+        snprintf(g_msg, sizeof g_msg, "  Not at %dp: %s", g_out_res, MODO_NAME[g_set.modo]); ui_push(pid);
+        notify("LPZ: Lossless needs 4K output - set Output resolution to 4K (restart) to use it");
       }
       if (s.stage == 5 && want_kind() != s.pipe_kind && !g_menu_open) {   /* so depois de fechar o menu: nada de modos no caminho */
         guard_set(want_kind());   /* troca de modo pelo menu: desmonta e monta o outro */

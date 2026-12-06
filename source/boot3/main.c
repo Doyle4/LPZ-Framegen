@@ -114,7 +114,7 @@ static int write_code(pid_t pid, intptr_t addr, const void *buf, size_t len) {
  *    proprio jogo (0x9c7b9ec) no lugar de 1.0.
  * Convivencia com o VI-Patch: das opcoes dele, so as de resolucao (1080p, 720p) mexem num byte nosso daqui (o TAA2U da
  * escala); com uma delas ligada o 1440p inteiro fica de fora (log). */
-static int g_saida, g_nativo;   /* 1440 / 1 quando aplicados */
+static int g_saida, g_nativo;   /* 1440 ou 1080 / 1 quando aplicados */
 static int read_cfg(const char *key, int def) {
   int v = def; size_t n = strlen(key); FILE *c = fopen("/data/lpz/config.txt", "r");
   if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, key, n) && l[n] == '=') v = atoi(l + n + 1); fclose(c); }
@@ -161,15 +161,21 @@ static const struct fix_ui { uint32_t rva; uint8_t len, old[9], neu[9]; } UI5[7]
   {0x1c8acb2u, 6, {0x8b, 0x05, 0xac, 0x35, 0x0c, 0x0b},       {0xb8, 0x70, 0x08, 0x00, 0x00, 0x90}},         /* mov eax,2160 */
   {0x1c8b12au, 7, {0x44, 0x8b, 0x25, 0x2f, 0x31, 0x0c, 0x0b}, {0x41, 0xbc, 0x00, 0x0f, 0x00, 0x00, 0x90}},   /* mov r12d,3840 */
   {0x1c8b145u, 6, {0x8b, 0x05, 0x19, 0x31, 0x0c, 0x0b},       {0xb8, 0x70, 0x08, 0x00, 0x00, 0x90}},         /* mov eax,2160 */
-  {0x1c8a400u, 9, {0xc4, 0xe2, 0x79, 0x18, 0x05, 0xd3, 0xfe, 0xfe, 0x07}, {0xc4, 0xe2, 0x79, 0x18, 0x05, 0xe3, 0x15, 0xff, 0x07}},   /* vbroadcastss [1.0] -> [2/3] */
+  {0x1c8a400u, 9, {0xc4, 0xe2, 0x79, 0x18, 0x05, 0xd3, 0xfe, 0xfe, 0x07}, {0xc4, 0xe2, 0x79, 0x18, 0x05, 0xe3, 0x15, 0xff, 0x07}},   /* vbroadcastss [1.0] -> [2/3] (1080p: ui_write troca o rel32) */
 };
+/* (1080p) a mesma escala do HUD para uma saida 1920x1080: 0.5 = 1920/3840, a constante 0.5f do proprio jogo em 0x9aaa210
+ * (conferida no eboot: 00 00 00 3f); rel32 do vbroadcastss (fim 0x1c8a409) = 0x07e1fe07 */
+static const uint8_t UI_HALF[9] = {0xc4, 0xe2, 0x79, 0x18, 0x05, 0x07, 0xfe, 0xe1, 0x07};
+static int g_ui_out;   /* 1440 ou 1080: qual escala o ui_write escreve */
+static const uint8_t *ui_neu(int j) { return j == 6 && g_ui_out == 1080 ? UI_HALF : UI5[j].neu; }
 static int ui_check(pid_t pid) {   /* 0 = tudo original */
-  uint8_t cur[9]; uint32_t rel, k23 = 0;
+  uint8_t cur[9]; uint32_t rel, k23 = 0, kh = 0;
   for (int i = 0; i < 12; i++)
     if (kernel_proc_copyout(pid, BASE + VP[i].rva, cur, 8) || memcmp(cur, VP[i].op, 4) || (memcpy(&rel, cur + 4, 4), rel != VP[i].old)) return -1 - i;
   for (int i = 0; i < 7; i++)
     if (kernel_proc_copyout(pid, BASE + UI5[i].rva, cur, UI5[i].len) || memcmp(cur, UI5[i].old, UI5[i].len)) return -20 - i;
   if (kernel_proc_copyout(pid, BASE + 0x9c7b9ecu, &k23, 4) || k23 != 0x3f2aaaabu) return -30;   /* o 2/3 do jogo */
+  if (g_ui_out == 1080 && (kernel_proc_copyout(pid, BASE + 0x9aaa210u, &kh, 4) || kh != 0x3f000000u)) return -31;   /* o 0.5 do jogo */
   return 0;
 }
 static int ui_write(pid_t pid) {
@@ -177,64 +183,71 @@ static int ui_write(pid_t pid) {
   for (i = 0; i < 12 && !rc; i++)
     if (write_code(pid, BASE + VP[i].rva + 4, &VP[i].neu, 4) || kernel_proc_copyout(pid, BASE + VP[i].rva + 4, chk, 4) || memcmp(chk, &VP[i].neu, 4)) rc = -1 - i;
   for (j = 0; j < 7 && !rc; j++)
-    if (write_code(pid, BASE + UI5[j].rva, UI5[j].neu, UI5[j].len) || kernel_proc_copyout(pid, BASE + UI5[j].rva, chk, UI5[j].len) || memcmp(chk, UI5[j].neu, UI5[j].len)) rc = -20 - j;
+    if (write_code(pid, BASE + UI5[j].rva, ui_neu(j), UI5[j].len) || kernel_proc_copyout(pid, BASE + UI5[j].rva, chk, UI5[j].len) || memcmp(chk, ui_neu(j), UI5[j].len)) rc = -20 - j;
   if (rc) {   /* devolve tudo o que foi tentado (o que falhou incluido) */
     for (int q = 0; q < i; q++) write_code(pid, BASE + VP[q].rva + 4, &VP[q].old, 4);
     for (int q = 0; q < j; q++) write_code(pid, BASE + UI5[q].rva, UI5[q].old, UI5[q].len);
   }
   return rc;
 }
-static int apply_saida(pid_t pid) {   /* congelado, antes da swapchain existir: 1440 = aplicado, 0 = ficou 4K */
+/* (1080p) out = 1440 ou 1080. O 1080p e sempre nativo (tabela de modos + HUD): sem ela a cena seguiria o tamanho do 4K
+ * (2304x1296), maior que a saida, e a frame gen recusaria. Retorna out = aplicado, 0 = ficou 4K */
+static int apply_saida(pid_t pid, int out) {   /* congelado, antes da swapchain existir */
   static const uint32_t OUT_RVA[3] = {0x3f73db4u, 0x3f73dc9u, 0x3f73dd7u};   /* mov eax,[rbx+0xe10] / mov eax,[rbx+0xe14] / mov ecx,[rbx+0xe14] */
   static const uint8_t OUT_ORIG[3][6] = {{0x8b, 0x83, 0x10, 0x0e, 0, 0}, {0x8b, 0x83, 0x14, 0x0e, 0, 0}, {0x8b, 0x8b, 0x14, 0x0e, 0, 0}};
   static const uint8_t S1[6] = {0x8b, 0x88, 0x08, 0x06, 0, 0}, S2[6] = {0x8b, 0x90, 0x0c, 0x06, 0, 0};   /* callback de tamanho de render */
   static const uint8_t C1[7] = {0x0f, 0x45, 0x88, 0xf0, 0x05, 0, 0}, C2[7] = {0x0f, 0x45, 0x90, 0xf4, 0x05, 0, 0};
   static const uint8_t NOP7[7] = {0x0f, 0x1f, 0x80, 0, 0, 0, 0};
-  const uint32_t w = 2560, h = 1440;
-  int nat = read_cfg("nativo", 1) != 0, filled[2] = {0, 0}, ui = read_cfg("ui_1440", 1) != 0;
-  if (vi_on("1080p") || vi_on("720p")) {   /* mexem no TAA2U (a escala da cena): o 1440p nao convive com eles */
-    fprintf(g_log, "1440p: VI-Patch com %s ligado (mexe na mesma escala): 1440p nao aplicado, saida 4K\n", vi_on("1080p") ? "1080p" : "720p"); return 0; }
+  const uint32_t w = out == 1080 ? 1920 : 2560, h = out == 1080 ? 1080 : 1440;
+  int nat = out == 1080 || read_cfg("nativo", 1) != 0, filled[2] = {0, 0}, ui = read_cfg("ui_1440", 1) != 0;
+  g_ui_out = out;
+  if (vi_on("1080p") || vi_on("720p")) {   /* mexem no TAA2U (a escala da cena): o 1440p/1080p nao convive com eles */
+    fprintf(g_log, "%dp: VI-Patch com %s ligado (mexe na mesma escala): nao aplicado, saida 4K\n", out, vi_on("1080p") ? "1080p" : "720p"); return 0; }
   for (int i = 0; i < 3; i++) {
-    uint8_t c6[6]; if (kernel_proc_copyout(pid, BASE + OUT_RVA[i], c6, 6) || memcmp(c6, OUT_ORIG[i], 6)) { fprintf(g_log, "saida 1440p: local %d diferente, saida 4K\n", i); return 0; }
+    uint8_t c6[6]; if (kernel_proc_copyout(pid, BASE + OUT_RVA[i], c6, 6) || memcmp(c6, OUT_ORIG[i], 6)) { fprintf(g_log, "saida %dp: local %d diferente, saida 4K\n", out, i); return 0; }
   }
   if (nat) { int rc = modetab_check(pid, filled);
+    if (rc && out == 1080) { fprintf(g_log, "1080p: tabela de modos de video diferente (rc=%d), saida 4K\n", rc); return 0; }
     if (rc) { fprintf(g_log, "1440p nativo: tabela de modos de video diferente (rc=%d), fica a saida 1440p sem ela\n", rc); nat = 0; } }
   if (nat && ui) { int rc = ui_check(pid);
-    if (rc) { fprintf(g_log, "1440p nativo: viewports/HUD com bytes diferentes (rc=%d): ficam como vem\n", rc); ui = 0; } }
+    if (rc) { fprintf(g_log, "%dp nativo: viewports/HUD com bytes diferentes (rc=%d): ficam como vem\n", out, rc); ui = 0; } }
   int cb = read_cfg("saida_cb", nat ? 0 : 1) != 0;   /* nativo (como no teste f): o callback fica como vem */
   if (cb) {
     uint8_t a[6], b[6], c[7], d[7];
     if (kernel_proc_copyout(pid, BASE + 0x64fe33f, a, 6) || kernel_proc_copyout(pid, BASE + 0x64fe352, b, 6) ||
         kernel_proc_copyout(pid, BASE + 0x64fe368, c, 7) || kernel_proc_copyout(pid, BASE + 0x64fe375, d, 7) ||
-        memcmp(a, S1, 6) || memcmp(b, S2, 6) || memcmp(c, C1, 7) || memcmp(d, C2, 7)) { fprintf(g_log, "saida 1440p: callback diferente, fica como vem\n"); cb = 0; }
+        memcmp(a, S1, 6) || memcmp(b, S2, 6) || memcmp(c, C1, 7) || memcmp(d, C2, 7)) { fprintf(g_log, "saida %dp: callback diferente, fica como vem\n", out); cb = 0; }
   }
   for (int i = 0; i < 3; i++) {
     uint32_t v = i == 0 ? w : h; uint8_t p[6] = {(uint8_t)(i == 2 ? 0xb9 : 0xb8), 0, 0, 0, 0, 0x90}; memcpy(p + 1, &v, 4);
     if (write_code(pid, BASE + OUT_RVA[i], p, 6)) {   /* escrita pela metade deixaria largura e altura trocadas: desfaz */
       for (int j = 0; j < i; j++) write_code(pid, BASE + OUT_RVA[j], OUT_ORIG[j], 6);
-      fprintf(g_log, "saida 1440p: escrita %d falhou, saida 4K\n", i); return 0;
+      fprintf(g_log, "saida %dp: escrita %d falhou, saida 4K\n", out, i); return 0;
     }
   }
   if (nat) {   /* depois dos pontos da saida (tabela que falhar deixa o teste c: saida 1440p, tela 4K) */
     int rc = modetab_write(pid, filled, w, h);
+    if (rc && out == 1080) {   /* 1080p sem a tabela nao roda (a cena ficaria maior que a saida): volta a saida para 4K */
+      for (int j = 0; j < 3; j++) write_code(pid, BASE + OUT_RVA[j], OUT_ORIG[j], 6);
+      fprintf(g_log, "1080p: escrita da tabela falhou (rc=%d), desfeita: saida 4K\n", rc); return 0; }
     if (rc) { fprintf(g_log, "1440p nativo: escrita da tabela falhou (rc=%d), desfeita: saida 1440p sem ela\n", rc); nat = 0; }
-    else fprintf(g_log, "1440p nativo: tabela de modos de video 2560x1440 (constante; ja preenchidas: SDR %s, HDR %s)\n",
-                 filled[0] ? "sim" : "nao", filled[1] ? "sim" : "nao");
+    else fprintf(g_log, "%dp nativo: tabela de modos de video %ux%u (constante; ja preenchidas: SDR %s, HDR %s)\n",
+                 out, w, h, filled[0] ? "sim" : "nao", filled[1] ? "sim" : "nao");
     g_nativo = nat;
     if (nat && ui) {   /* os viewports apontam para a constante: so depois de ela dizer 2560x1440 */
       int r2 = ui_write(pid);
-      if (r2) fprintf(g_log, "1440p nativo: escrita viewports/HUD falhou (rc=%d), desfeita\n", r2);
-      else fprintf(g_log, "1440p nativo: 12 viewports de tela -> 2560x1440, HUD/menus em 3840x2160 na escala 2/3\n");
-    } else if (nat) fprintf(g_log, "1440p nativo: viewports/HUD como vem (ui_1440=0 ou bytes diferentes)\n");
+      if (r2) fprintf(g_log, "%dp nativo: escrita viewports/HUD falhou (rc=%d), desfeita\n", out, r2);
+      else fprintf(g_log, "%dp nativo: 12 viewports de tela -> %ux%u, HUD/menus em 3840x2160 na escala %s\n", out, w, h, out == 1080 ? "1/2" : "2/3");
+    } else if (nat) fprintf(g_log, "%dp nativo: viewports/HUD como vem (ui_1440=0 ou bytes diferentes)\n", out);
   }
   if (cb) {   /* mov ecx,[rax+0x608] / mov edx,[rax+0x60c] -> mov ecx,w / mov edx,h; os 2 cmovne de "tamanho forcado" -> nop */
     uint8_t pa[6] = {0xb9, 0, 0, 0, 0, 0x90}, pb[6] = {0xba, 0, 0, 0, 0, 0x90}; memcpy(pa + 1, &w, 4); memcpy(pb + 1, &h, 4);
     int rc = write_code(pid, BASE + 0x64fe33f, pa, 6) | write_code(pid, BASE + 0x64fe352, pb, 6) |
              write_code(pid, BASE + 0x64fe368, NOP7, 7) | write_code(pid, BASE + 0x64fe375, NOP7, 7);
-    fprintf(g_log, "saida 1440p: callback de tamanho rc=%d\n", rc);
+    fprintf(g_log, "saida %dp: callback de tamanho rc=%d\n", out, rc);
   }
-  fprintf(g_log, "saida 1440p: swapchain 2560x1440, callback %s, %s\n", cb ? "2560x1440" : "como vem", g_nativo ? "nativo (tela 1440p)" : "tela 4K");
-  return 1440;
+  fprintf(g_log, "saida %dp: swapchain %ux%u, callback %s, %s\n", out, w, h, cb ? "do tamanho da saida" : "como vem", g_nativo ? "nativo" : "tela 4K");
+  return out;
 }
 /* com o processo congelado: 1 = aplicado, 0 = ainda nao carregado (tentar de novo), <0 = desistir */
 static int try_patch(pid_t pid) {
@@ -299,7 +312,7 @@ static int try_patch(pid_t pid) {
   uint8_t c2[5]; kernel_proc_copyout(pid, CAVE_HOOK, c2, 5);
   int ok = !r1 && !memcmp(c2, call, 5);
   fprintf(g_log, "3o buffer: rotina %#llx rc=%d gancho rc=%d confere=%d\n", (unsigned long long)g_cave_va, r1, r2, ok);
-  if (ok && read_cfg("saida", 0) == 1440) g_saida = apply_saida(pid);   /* (1440p) no mesmo congelamento: antes do ApplySettings */
+  { int so = read_cfg("saida", 0); if (ok && (so == 1440 || so == 1080)) g_saida = apply_saida(pid, so); }   /* (1440p) no mesmo congelamento: antes do ApplySettings */
   return ok ? 1 : -6;
 }
 /* Correcoes do jogo trazidas do FPS Unlocker (leomars32012-cyber) (PPSA38500 01.002.001), so as correcoes:
@@ -435,7 +448,12 @@ int main(void) {
     if (read_native_gfx()) fprintf(g_log, "graficos: como o jogo vem (gfx_leve=1 no config liga sombras e volumetricos leves)\n");
     else apply_fix_group(pid, GFX_FIX, 3, "graficos (sombras, volumetricos)");
     int pct = read_res_pct();
-    if (g_saida == 1440) {   /* (1440p) a escala da cena tambem passa pelo apply_fix_group (bytes conferidos, VI-Patch respeitado) */
+    if (g_saida == 1080) {   /* (1080p, sempre nativo) % de 1920x1080: o mesmo tamanho de render do 4K seria Render
+                              * resolution x 2 (60% = 2304x1296 > 1080p), entao fica 100% (1920x1080) salvo res_1080 */
+      int p = read_cfg("res_1080", -1); if (p < 50 || p > 100) { p = pct * 2; if (p > 100) p = 100; }
+      fprintf(g_log, "resolucao interna (1080p nativo): %d%% = %dx%d\n", p, 1920 * p / 100, 1080 * p / 100);
+      build_res_fix(p); apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)");
+    } else if (g_saida == 1440) {   /* (1440p) a escala da cena tambem passa pelo apply_fix_group (bytes conferidos, VI-Patch respeitado) */
       int p;
       if (g_nativo) {   /* nativo: res_1440 = % da saida 2560x1440 (50..100); sem ela, o mesmo tamanho de render do 4K:
                          * Render resolution x 1.5 (60% = 2304x1296; thegl0w p29: 1.0 + frame gen deixava o jogo em 36.7 ms) */
@@ -460,7 +478,8 @@ int main(void) {
     }
     if (frozen) kill(pid, SIGCONT); }
   fclose(g_log);
-  if (r == 1 && g_saida == 1440) notify(g_nativo ? "LPZ: game detected, native 1440p. 60 FPS turns on by itself after loading"
+  if (r == 1 && g_saida == 1080) notify("LPZ: game detected, 1080p output. 60 FPS turns on by itself after loading");
+  else if (r == 1 && g_saida == 1440) notify(g_nativo ? "LPZ: game detected, native 1440p. 60 FPS turns on by itself after loading"
                                                  : "LPZ: game detected, 1440p output. 60 FPS turns on by itself after loading");
   else if (r == 1) notify("LPZ: game detected. 60 FPS turns on by itself after loading - just play");   /* (0042) */
   else if (r == -2) notify_fail("LPZ: game reopened too fast for 60 FPS. Close it, wait 2 s, open again");   /* (0059) */

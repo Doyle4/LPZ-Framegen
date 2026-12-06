@@ -17,7 +17,7 @@ const float T = 0.5;   // instante do quadro gerado (0 = anterior, 1 = atual)
 #define OSF(x) ((x) * float(OUT_W) / 3840.0)
 // 8x8-block mask of the drawn area (vg_maska/b/c -> vg_guard): grid, and where its planes live in the mask buffer
 // (summary, horizontal pass, final mask, reference depth). The 1440p pipes take render sizes up to 2560x1440.
-#if OUT_W == 3840
+#if OUT_W != 2560   /* 4K e 1080p (cena ate 2304x1296): a grade do 4K */
 #define MTW 288
 #define MTH 162
 #define MB1 400000

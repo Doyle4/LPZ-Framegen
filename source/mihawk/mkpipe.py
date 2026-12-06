@@ -7,9 +7,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FGW = os.path.join(HERE, 'network.fgw')   # MihawkGen network (GPL-3.0, github.com/mihawk-99/PS5_MihawkGen)
 # saida = buffers de tela do jogo: 3840x2160, ou 2560x1440 com LPZ_OUT=1440 (swapchain 1440p). O pipe 1440p usa os shaders
 # *_1440 / down33 (source/shaders/compile1440.sh) e nao mexe no pipe.h nem no weights.bin (ficam os 4K).
-OUT1440 = os.environ.get('LPZ_OUT', '') == '1440'
-W, H = (2560, 1440) if OUT1440 else (3840, 2160)   # buffers de tela do jogo
-DOWN, RCAS = ('down33', 'rcas_1440') if OUT1440 else ('down', 'rcas')
+OUTR = os.environ.get('LPZ_OUT', '')   # (1080p) '1440', '1080' ou '' (4K)
+OUT1440 = OUTR in ('1440', '1080')     # saida menor que 4K (o nome ficou do 1440p)
+W, H = {'1440': (2560, 1440), '1080': (1920, 1080)}.get(OUTR, (3840, 2160))   # buffers de tela do jogo
+DOWN, RCAS = {'1440': ('down33', 'rcas_1440'), '1080': ('down22', 'rcas_1080')}.get(OUTR, ('down', 'rcas'))
 WW, WH = 512, 288                    # tamanho de trabalho (kWorkingHeight = 288)
 cd = lambda a, b: -(-a // b)
 
@@ -94,7 +95,7 @@ def BOX_SAVE(mode=2):
     P(K('boxcopy'), MNW_, MNH_, [('I', GAME_CUR), ('I', SAVE_MN)], [MNX, MNY, 0, 0, MNW_, MNH_], mode=mode)
 BOX_RESTORE()                       # antes de tudo: o 'anterior' volta a ficar limpo
 taps = (min(8, max(1, cd(cd(W, WW), 2))), min(8, max(1, cd(cd(H, WH), 2))))
-assert taps == ((3, 3) if OUT1440 else (4, 4)), taps   # o kernel 'down' foi compilado com 4,4 (down33: 3,3 para 2560x1440)
+assert taps == {'1440': (3, 3), '1080': (2, 2)}.get(OUTR, (4, 4)), taps   # o kernel 'down' foi compilado com 4,4 (down33: 3,3 para 2560x1440)
 for f, src in enumerate((GAME_PREV, GAME_CUR)):
     P(K(DOWN), WW, WH, [('S', src), ('I', work[f])], [WW, WH])
 for bi in range(nblk - 1, -1, -1):
