@@ -51,11 +51,29 @@ static int lp_pack_load(const char *path, char *why, size_t whysz) {
 #include "../lsfg/lsfg_pipe_lg50.h"
 #endif
 #include "../lsfg/lsfg_pipe_mg.h"
+#include "../lsfg/lsfg_pipe_mg1440.h"   /* (1440p, do thegl0w) o mesmo para swapchain 2560x1440 (mklsfg.py LPZ_OUT=1440) */
+static const struct lp_pipe LPCAP1440;  /* captura em 1440p: nao gerada (vazia: o modo e recusado nessa saida) */
 /* tipos: 1..3 = performance 50/65/75%, 4 = qualidade 50% */
-static const struct lp_pipe *const LP_PIPES[] = {&LP50, &LP65, &LP75, &LQ50, &LPCAP, &VGP, &LH50, &LG50, &MG};   /* 5 captura, 6 vetores do jogo, 7 hibrido, 8 Lossless + Guard */
+static const struct lp_pipe *LP_PIPES[] = {&LP50, &LP65, &LP75, &LQ50, &LPCAP, &VGP, &LH50, &LG50, &MG};   /* 5 captura, 6 vetores do jogo, 7 hibrido, 8 Lossless + Guard */
 #define LP_NPIPES 9   /* 9 = MihawkGen + Guard */
 #define LP_NVAR 3
 static const struct lp_pipe *g_lp = &MG;
+/* (1440p, do thegl0w) saida = buffers de tela do jogo (a swapchain): 3840x2160, ou 2560x1440 com o 1440p do boot3
+ * (saida=1440). Lida uma vez no comeco das variaveis do proprio jogo (lp_set_output); os tipos 5 e 9 passam a apontar
+ * para os pipes desse tamanho. So o MihawkGen + Guard tem pipe 1440p: os outros modos ficam so em 4K (lp_out_ok recusa). */
+static uint32_t g_out_w = 3840, g_out_h = 2160;
+#define IS_MG(p) ((p) == &MG || (p) == &MG1440)
+#define IS_LPCAP(p) ((p) == &LPCAP || (p) == &LPCAP1440)
+static int lp_out_1440(void) { return g_out_w == 2560 && g_out_h == 1440; }
+static void lp_set_output(uint32_t w, uint32_t h) {
+  g_out_w = w; g_out_h = h;
+  LP_PIPES[8] = lp_out_1440() ? &MG1440 : &MG; LP_PIPES[4] = lp_out_1440() ? &LPCAP1440 : &LPCAP;
+  g_lp = LP_PIPES[8];
+}
+static int lp_out_ok(uint32_t kind) { return !lp_out_1440() || kind == 9 || (kind == 5 && LP_PIPES[4]->npasses); }
+/* Guard trocado em tempo real (0021): o pipe 1440p usa o Guard compilado para 2560x1440 (guard_k_1440.h), nunca o de 4K */
+#define GDK_IS1440() (g_lp == &MG1440)
+#define GDK_SEL(x) (GDK_IS1440() ? GDK1440_##x : GDK_##x)
 /* (0019) contador de FPS: o passe (1 imagem de destino, 3 push) e a troca do codigo dele pelo novo (overlay_k.h) */
 static int g_ovk = -1; static uint64_t g_ovk_off;
 /* (0021) Guard: o passe (amostrador, 6 texturas, 2 buffers, o quadro gerado, o buffer do menu) e a troca pelo novo */
@@ -81,15 +99,15 @@ static uint64_t g_ext_addr[NEXT]; static uint32_t g_ext_w[NEXT], g_ext_h[NEXT], 
  * embaixo do contador/menu (os passes boxcopy, 2 ligacoes e 6 push) - as imagens internas do Lossless sao RGBA8 de
  * verdade (4 canais de 8 bits com dados da rede); em 10 bits o 4o canal ficava com 2 bits e o quadro saia chuviscado. */
 static int lp_is_disp_img(int ref) {
-  if (g_lp == &MG) return 1;
+  if (IS_MG(g_lp)) return 1;
   for (uint32_t i = 0; i < g_lp->npasses; i++) { const struct lp_pass *p = &g_lp->passes[i];
     if (p->nbind == 2 && g_lp->kernels[p->k].npush == 6 && (p->ref[0] == ref || p->ref[1] == ref)) return 1; }
   return 0;
 }
 static void lp_image_desc(uint32_t *d, int ref, int k) {
-  if (ref == -1) tdesc(d, g_game[1 - k], 3840, 2160, 1, g_disp_fmt, 27);       /* quadro anterior */
-  else if (ref == -2) tdesc(d, g_game[k], 3840, 2160, 1, g_disp_fmt, 27);      /* quadro atual */
-  else if (ref == -3) tdesc(d, g_dbl_tbl ? g_gen2 : g_gen, 3840, 2160, 1, g_disp_fmt, 27);   /* 3o buffer (quadro gerado); 4o nas tabelas da lista dupla */
+  if (ref == -1) tdesc(d, g_game[1 - k], g_out_w, g_out_h, 1, g_disp_fmt, 27);       /* quadro anterior */
+  else if (ref == -2) tdesc(d, g_game[k], g_out_w, g_out_h, 1, g_disp_fmt, 27);      /* quadro atual */
+  else if (ref == -3) tdesc(d, g_dbl_tbl ? g_gen2 : g_gen, g_out_w, g_out_h, 1, g_disp_fmt, 27);   /* 3o buffer (quadro gerado); 4o nas tabelas da lista dupla */
   else if (ref <= -20 && ref > -20 - NEXT) {
     int e = -20 - ref;
     if (g_ext_addr[e]) { for (int j = 0; j < 8; j++) d[j] = g_ext_desc[e][j]; }   /* o descritor do proprio jogo (com a compressao) */
@@ -159,7 +177,7 @@ static void lp_build_table(uint32_t *t, const struct lp_pass *p, int k) {
 static uint32_t *lp_emit(uint32_t *at, const struct lp_pass *p, uint64_t table, uint64_t mk, uint32_t val, const uint32_t *push, int npush) {
   struct lp_kernel ko; const struct lp_kernel *kk = &g_lp->kernels[p->k];
   if (g_ovk >= 0 && p->k == (uint32_t)g_ovk) { ko = *kk; ko.off = (uint32_t)g_ovk_off; ko.rsrc1 = OVK_R1; ko.rsrc2 = OVK_R2; kk = &ko; }   /* (0019) contador novo */
-  else if (g_gdk >= 0 && p->k == (uint32_t)g_gdk) { ko = *kk; ko.off = (uint32_t)g_gdk_off; ko.rsrc1 = GDK_R1; ko.rsrc2 = GDK_R2; kk = &ko; }   /* (0021) Guard novo */
+  else if (g_gdk >= 0 && p->k == (uint32_t)g_gdk) { ko = *kk; ko.off = (uint32_t)g_gdk_off; ko.rsrc1 = GDK_SEL(R1); ko.rsrc2 = GDK_SEL(R2); kk = &ko; }   /* (0021) Guard novo */
   uint64_t cva = g_va + kk->off;                         /* codigo no inicio da alocacao */
   uint32_t v[16];
   v[0] = kk->lx; v[1] = kk->ly; v[2] = kk->lz;           at = sh(at, 0xb81c, 3, v);
