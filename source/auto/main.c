@@ -56,6 +56,13 @@ static int launch(const unsigned char *p, const unsigned char *end) {
   while (p < end) { size_t n = end - p > 65536 ? 65536 : (size_t)(end - p); ssize_t w = write(s, p, n); if (w <= 0) { rc = -4; break; } p += w; }
   close(s); return rc;
 }
+/* (0058) o carregador (9021) as vezes recusa na hora (visto no console: "frame gen disparada rc=-3" e o jogo ficou a 30):
+ * tenta de novo por ate `secs` segundos, enquanto `pid` (se > 0) continuar aberto */
+static int launch_retry(const unsigned char *p, const unsigned char *end, int secs, pid_t pid) {
+  int r = launch(p, end);
+  for (int i = 0; r && i < secs * 2 && (pid <= 0 || find_game() == pid); i++) { usleep(500000); r = launch(p, end); }
+  return r;
+}
 #include <errno.h>
 #ifndef P_WEXIT
 #define P_WEXIT 0x02000   /* sys/proc.h: saindo */
@@ -200,6 +207,7 @@ int main(void) {
 #endif
   logf2("passo 7: entrando no ciclo do jogo");
   remove("/data/lpz/boot3_quieto");   /* (0035) a 1a espera avisa ("ready"); as seguintes nao */
+  pid_t last_pid = -1;   /* (0058) o jogo do ciclo anterior */
   for (int ciclo = 1; ; ciclo++) {
     char line[200];
     /* (0036) o log nao cresce para sempre: passou de 2 MB, vira LPZ_LOG_prev.txt (nada mais esta escrevendo agora) */
@@ -207,18 +215,21 @@ int main(void) {
       rename("/data/lpz/LPZ_LOG.txt", "/data/lpz/LPZ_LOG_prev.txt"); g_log = fopen("/data/lpz/LPZ_LOG.txt", "a");   /* (0040) "a": o boot3 e a frame gen escrevem no mesmo arquivo; com "w" o launcher gravava por cima deles */
       if (g_log) setvbuf(g_log, NULL, _IONBF, 0); logf2("log anterior passou de 2 MB: agora em LPZ_LOG_prev.txt"); }
     /* 1. sem jogo: dispara o boot3 (ele espera o jogo para sempre) */
-    while (find_game() > 0) idle(2);              /* (se ligou com o jogo aberto, espera ele fechar) */
-    if (ciclo > 1) {   /* (0035) o jogo acabou de fechar: o sistema ainda esta desmontando ele. Nada de payload novo nem
-                        * notificacao nesse meio: so depois de 10 s seguidos sem o jogo o boot3 volta a esperar, calado */
-      for (int quiet = 0; quiet < 10; ) { quiet = find_game() > 0 ? 0 : quiet + 1; idle(1); }
+    if (ciclo == 1) while (find_game() > 0) idle(2);   /* (se ligou com o jogo aberto, espera ele fechar) */
+    else {   /* (0035) o jogo acabou de fechar: o sistema ainda esta desmontando ele. Nada de payload novo nem notificacao
+              * nesse meio. (0058) 3 s seguidos sem o jogo bastam (eram 10: quem reabria rapido ficava sem LPZ, o boot3 ja
+              * achava o jogo aberto); e se o jogo reabrir nesse meio (outro pid), o boot3 vai na hora pegar a abertura */
+      for (int quiet = 0; quiet < 3; ) { pid_t g = find_game(); if (g > 0 && g != last_pid && !game_leaving(g)) break;
+        quiet = g > 0 ? 0 : quiet + 1; usleep(g > 0 ? 200000 : 1000000); }
     }
     { FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q); }   /* (0042) boot3 sempre calado no "pronto": o aviso e o do launcher */
     remove("/data/lpz/boot3_avisou");                                       /* (0042) marca de falha ja avisada: vale so para este ciclo */
-    int r = launch(elf_boot3, elf_boot3_end);
+    int r = launch_retry(elf_boot3, elf_boot3_end, 10, -1);   /* (0058) */
     snprintf(line, sizeof line, "ciclo %d: boot3 disparado rc=%d", ciclo, r); logf2(line);
-    if (r) { idle(10); continue; }
+    if (r) { if (find_game() > 0) last_pid = find_game(); idle(10); continue; }
     /* 2. espera o jogo abrir e o 3o buffer ser registrado */
     pid_t pid = -1;
+    last_pid = -1;
     /* (correcao 0003) o boot3 desiste depois de 10 min sem o jogo (ele vigia a cada 1 ms); sem ele ninguem prepara o jogo:
      * dispara de novo, logo depois de ele sair (601 s), ate o jogo abrir */
     { time_t t0 = time(NULL);
@@ -262,7 +273,7 @@ int main(void) {
       idle(8);                                     /* deixa a abertura assentar */
       if (find_game() == pid) {
         g_web_want = 0; web_close();               /* a pagina passa para o injetor (muda na hora) */
-        r = launch(elf_mihawk, elf_mihawk_end);
+        r = launch_retry(elf_mihawk, elf_mihawk_end, 30, pid);   /* (0058) */
         snprintf(line, sizeof line, "ciclo %d: frame gen disparada rc=%d", ciclo, r); logf2(line);
       }
     } else {
@@ -270,6 +281,7 @@ int main(void) {
     }
     /* 3. espera o jogo fechar */
     while (find_game() == pid) idle(2);
+    last_pid = pid;
     snprintf(line, sizeof line, "ciclo %d: jogo fechou", ciclo); logf2(line);
     g_web_want = 1;
     idle(2);

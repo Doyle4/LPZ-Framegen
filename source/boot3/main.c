@@ -393,7 +393,10 @@ int main(void) {
   setvbuf(g_log, NULL, _IONBF, 0);
   fprintf(g_log, "----- boot3 (correcoes na abertura do jogo) -----\n");
   fprintf(g_log, "lpz framegen boot3: esperando o jogo abrir\n");
-  if (find_game() > 0) { fprintf(g_log, "o jogo ja esta aberto: feche e rode de novo\n"); fclose(g_log); notify("LPZ: close the game first, then load LPZ"); return 1; }
+  /* (0058) disparado pelo launcher (marca boot3_quieto) com o jogo ja abrindo (reabriu rapido): tenta pegar assim mesmo; a
+   * conferencia do heap ("tarde demais") impede mexer num jogo ja carregado */
+  if (find_game() > 0 && access("/data/lpz/boot3_quieto", F_OK)) { fprintf(g_log, "o jogo ja esta aberto: feche e rode de novo\n"); fclose(g_log); notify("LPZ: close the game first, then load LPZ"); return 1; }
+  if (find_game() > 0) fprintf(g_log, "(0058) o jogo ja esta abrindo: tentando pegar a abertura\n");
 #ifndef WAIT_FOREVER
   /* (0035) disparado de novo pelo launcher depois de o jogo fechar (ou dos 10 min): espera calado */
   if (access("/data/lpz/boot3_quieto", F_OK)) notify("LPZ: ready. Start the game");
