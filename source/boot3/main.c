@@ -22,6 +22,7 @@
 #include <ps5/kernel.h>
 #include "../shared/lpz_notify.h"
 #include "../shared/tv_res.h"   /* (06/12) Output resolution: Auto (resolucao da TV pelo log do sistema) */
+#include "../shared/power_state.h"   /* (0070) repouso: nao varrer a lista de processos com o PS5 suspendendo */
 #ifdef FOUR_BUF
 #include "cave4.h"   /* versao Private: 3o e 4o buffer (quadro extra quando o jogo atrasa) */
 #else
@@ -345,7 +346,7 @@ static int try_patch(pid_t pid) {
   uint8_t c2[5]; kernel_proc_copyout(pid, CAVE_HOOK, c2, 5);
   int ok = !r1 && !memcmp(c2, call, 5);
   fprintf(g_log, "3o buffer: rotina %#llx rc=%d gancho rc=%d confere=%d\n", (unsigned long long)g_cave_va, r1, r2, ok);
-  { int so = read_cfg("saida", -1);   /* (06/12) -1 (ou sem a chave) = Auto: a resolucao que o PS5 manda para a TV */
+  { int so = read_cfg("saida", 0);   /* (06/12) -1 = Auto: a resolucao que o PS5 manda para a TV. (0068) sem a chave = 4K */
     if (ok && so == -1) { int src = 0, tv = tv_res_detect(&src); so = tv_res_to_saida(tv);
       fprintf(g_log, "saida Auto: TV em %dp (%s) -> %s\n", tv, src == 1 ? "log do sistema" : src == 2 ? "guardado" : "nao achado", so ? (so == 1440 ? "1440p" : "1080p") : "4K"); }
     if (ok && (so == 1440 || so == 1080)) g_saida = apply_saida(pid, so); }   /* (1440p) no mesmo congelamento: antes do ApplySettings */
@@ -455,7 +456,13 @@ int main(void) {
 #ifdef WAIT_FOREVER
   for (;;) { pid = find_game(); if (pid > 0) break; usleep(2000); }   /* modo automatico: espera o jogo para sempre */
 #else
-  while (ms_now() - start < 600000) { pid = find_game(); if (pid > 0) break; usleep(1000); }
+  /* (0070) issue #96 (KP ao acordar com o jogo FECHADO, so o LPZ residente): a espera varria a lista de processos 1000 vezes
+   * por segundo, inclusive durante o repouso. Agora: com o PS5 suspendendo/suspenso nao varre (250 ms de pausa), e depois de
+   * 30 s sem o jogo varre a cada 2 ms (abertura do jogo leva segundos ate o heap; 2 ms ainda pega com folga) */
+  lpz_power_open(g_log);
+  while (ms_now() - start < 600000) {
+    if (!lpz_power_ok()) { usleep(250000); continue; }
+    pid = find_game(); if (pid > 0) break; usleep(ms_now() - start < 30000 ? 1000 : 2000); }
 #endif
   if (pid <= 0) { fprintf(g_log, "o jogo nao abriu em 10 min (o launcher dispara de novo)\n"); fclose(g_log); return 1; }   /* (0003) sem aviso: nao e erro */
   fprintf(g_log, "pid=%d achado em %ld ms\n", pid, ms_now() - start);

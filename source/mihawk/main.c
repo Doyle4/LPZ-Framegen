@@ -21,6 +21,7 @@
 #include "state.h"
 #include "../shared/vi_guard.h"   /* (0038) convivencia com o VI-Patch (do Kuri - LPZ) */
 #include "../shared/ehcave.h"    /* (0038) o blob vive no fim do .eh_frame do jogo */
+#include "../shared/power_state.h"   /* (0070) repouso chegando */
 static uint64_t g_blob_addr;
 #define MH_BLOB_ADDR g_blob_addr
 #include "pipe.h"
@@ -70,6 +71,7 @@ static void notify(const char *msg) {
 #define P_STOPPED (0x20000 | 0x40000 | 0x80000)   /* sys/proc.h: P_STOPPED_SIG | _TRACE | _SINGLE */
 #endif
 static pid_t g_gone_pid;
+static int g_rest_stop;   /* (0070) saiu porque o PS5 ia entrar em repouso */
 static int g_game_paused, g_last_stat, g_self_stop; static long g_last_flag;   /* g_self_stop: o proprio injetor congelou o jogo */
 /* 0 = rodando, 1 = parado/suspenso (0008: modo de repouso; espera sem tocar), 2 = saindo ou fechou (0007) */
 static int game_state(pid_t pid) {
@@ -1242,7 +1244,9 @@ int main(void) {
   fprintf(f, "3o buffer: estado=%u indice=%u va=%#lx; buffers nossos=%u (4o: indice %u, va %#lx)\n", gst[0], gst[1], g_gen,
           gst[9], gst[9] == 2 ? gst[1] + 1 : 0, gst[9] == 2 ? g_gen + 0x2000000 : 0);
   { uint32_t mt = 0; kernel_proc_copyout(pid, BASE + 0xE7C6F80 + 0x60, &mt, 4);   /* (0039) */
-    fprintf(f, "3o buffer: memoria tipo %u%s\n", mt, mt == 12 ? " (HDR)" : mt == 11 ? " (SDR)" : " (rotina antiga)"); }
+    fprintf(f, "3o buffer: memoria tipo %u%s\n", mt, mt == 12 ? " (HDR)" : mt == 11 ? " (SDR)" : " (rotina antiga)");
+    uint32_t rr[2] = {0}; kernel_proc_copyout(pid, BASE + 0xE7C6F80 + 0x64, rr, sizeof rr);   /* (0069) */
+    if (rr[0]) fprintf(f, "3o buffer: o jogo registrou a tela de novo %u vez(es) (ultimo formato %u): o 3o buffer entrou de novo\n", rr[0], rr[1]); }
   { uint32_t ax[2] = {0}; kernel_proc_copyout(pid, BASE + 0xE7C6F80 + 0x28, ax, sizeof ax);   /* (0037) */
     fprintf(f, "2a saida de video do jogo: %s; entrada dela na tabela: %s\n", ax[1] ? "LIGADA" : "desligada",
             ax[0] == 2 ? "devolvida" : ax[0] == 1 ? "guardada, NAO devolvida" : "rotina antiga (sem 0037)"); }
@@ -1287,7 +1291,7 @@ int main(void) {
   /* monta tudo antes de tocar no jogo */
   if (kernel_proc_copyin(pid, &s, MH_STATE_ADDR, sizeof s)) { fprintf(f, "falha estado\n"); fclose(f); return 1; }
   _Static_assert(sizeof BLOB <= MH_BLOB_MAX && MH_BLOB_MAX <= EH_BLOB_MAX, "rotina grande demais");
-  { uint64_t ehb = eh_cave_base(pid, f);   /* (0038) mesma conta do boot3: a rotina do 3o buffer fica em +0, o blob em +0x200 */
+  { uint64_t ehb = eh_cave_base(pid, f);   /* (0038) mesma conta do boot3: a rotina do 3o buffer fica em +0, o blob em +0x280 (0069) */
     if (!ehb || eh_make_exec(pid, ehb, f)) { fprintf(f, "area de codigo no .eh_frame indisponivel; nada injetado\n"); fclose(f);
       notify("LPZ: 60 FPS couldn't start. Restart the game to try again"); return 1; }
     g_blob_addr = ehb + EH_BLOB_OFF; fprintf(f, "blob em %#lx\n", g_blob_addr); }
@@ -1388,7 +1392,12 @@ int main(void) {
     uint64_t lc = 0, lg = 0;
 #ifdef AUTO
     /* modo automatico: ligada ate o jogo fechar (o jogo fechando libera tudo sozinho) */
-    int t_switch = 0, t_vg_on = 0, trip_told = 0; uint64_t gen_switch = 0;
+    int t_switch = 0, t_vg_on = 0, trip_told = 0, rest_stop = 0, rest_held = 0; uint64_t gen_switch = 0;
+    /* (0070) issues #83/#90: com o jogo + LPZ, o PS5 travava ao suspender/acordar. O 0051 so ficava quieto DEPOIS de o jogo
+     * ser suspenso, com a trava de 60 Hz, a injecao na fila da GPU e os 58 MiB de memoria ainda no jogo. Agora: o PS5 comecou
+     * a suspender (flags do sistema, a cada 20 ms) -> desliga a frame gen com o jogo ainda rodando, devolve tudo e sai. Ao
+     * acordar o jogo fica em 30 FPS ate reabrir (o launcher avisa). Ideia e flags do PR #95 (melon0918) */
+    lpz_power_open(f);
     for (int t = 0; ; t++) {
       if (!trip_told && g_gone_pid != pid && !g_game_paused) {   /* (0039) */
         uint32_t tr = 0; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, disp_trip), &tr, 4);
@@ -1407,6 +1416,12 @@ int main(void) {
       for (int q = 0; q < 100; q++) {                /* controle: 100 leituras por segundo */
         if (g_web >= 0) web_poll(10); else usleep(10000);   /* espera atendendo a pagina */
         if (g_gone_pid == pid) break;                 /* (0007) o jogo esta fechando: nao toca mais nele */
+        /* (0072) o PS5 vai entrar em repouso (1o aviso, ~130 ms antes de congelar o jogo): pausa as nossas listas na GPU e
+         * fica; ao acordar (jogo rodando e sistema normal de novo) religa sozinho, sem reiniciar o jogo */
+        if ((q & 1) == 0 && !g_game_paused) { int pw = lpz_power_ok();
+          if (!pw && !rest_held) { rest_held = 1; SETI(rest_hold, 1); g_diag.pauses++; fprintf(f, "t=%d o PS5 vai entrar em repouso: frame gen em pausa (sem listas na GPU)\n", t); fflush(f); }
+          else if (pw && rest_held) { rest_held = 0; SETI(rest_hold, 0); fprintf(f, "t=%d o PS5 acordou: frame gen de volta\n", t); } }
+        if (rest_held) { if (!g_game_paused && game_state(pid) == 1 && !g_self_stop) g_game_paused = 1; if (g_game_paused) break; continue; }   /* pausado: sem menu, sem medir a GPU ate acordar */
         if (g_game_paused) {                          /* (0008) parado/suspenso (repouso): so confere o estado, sem tocar */
           int st = game_state(pid); if (st == 2) { g_gone_pid = pid; break; } if (st == 1) continue; g_game_paused = 0; }
         uint32_t pb[3] = {0, 0, 0}; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, pad_buttons), pb, 12);
@@ -1419,6 +1434,9 @@ int main(void) {
       }
       if (t % 5 == 4 && !g_game_paused) { fflush(f); fsync(fileno(f)); }   /* (0051) nada de disco com o jogo suspenso */   /* (0023: fflush antes; as linhas ficavam no buffer do processo) (0010) no disco a cada 5 s: as ultimas linhas sobrevivem a um panic */
       if (g_gone_pid == pid) { fprintf(f, "t=%d jogo fechando: parei de tocar na memoria dele, gerados=%lu\n", t, s.gen_frames); fclose(f); return 0; }
+      if (rest_stop) { web_close(); g_rest_stop = 1;   /* (0070) */
+        remove(MODE_GUARD); remove("/data/lpz/ib_em_teste");   /* nao e queda: a protecao nao troca o modo na proxima */
+        fprintf(f, "t=%d o PS5 comecou a entrar em repouso: desligando a frame gen antes da suspensao\n", t); fflush(f); break; }
       { /* (0008) jogo parado/suspenso (modo de repouso): pausa tudo ate ele voltar a rodar */
         static int was_paused; static uint64_t calls0; static int t_calls = -1, still_logged;
         if (g_game_paused != was_paused) { was_paused = g_game_paused; if (g_game_paused) g_diag.pauses++;   /* (0011) */
@@ -1619,7 +1637,11 @@ int main(void) {
   if (rate_rc == 0) { uint32_t z0 = 0; kernel_proc_copyin(pid, &z0, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, rate_hooked), 4);   /* (0020) */
     int r3 = write_code(pid, MH_RATE_GOT, &rate_orig, 8); fprintf(f, "taxa do jogo devolvida rc=%d\n", r3); }
   SETI(req_stop, 1);
-  for (i = 0; i < 50; i++) { usleep(100000); RD(); if (s.stage == 9 || s.stage == -1 || s.stage == -2 || s.stage == -4) break; }
+  /* (0071) repouso: o aviso chega ~130 ms antes de o PS5 congelar o jogo. O pedido de parada acima ja vale no proximo quadro
+   * (volta a 30 Hz, para de enviar as nossas listas); o resto (soltar a memoria) o jogo so termina depois de acordar. Com o
+   * jogo congelado a espera nao conta: espera ele voltar em vez de arrancar o gancho no meio da parada */
+  for (i = 0; i < 50; i++) { usleep(100000); RD(); if (s.stage == 9 || s.stage == -1 || s.stage == -2 || s.stage == -4) break;
+    if (g_rest_stop) { int gs = game_state(pid); if (gs == 2) break; if (gs == 1) { i--; continue; } } }
   fprintf(f, "taxa de troca: 60Hz rc=%#x  volta 30Hz rc=%#x\n", s.rc_rate, s.rc_rate_back);
   fprintf(f, "parada: stage=%d munmap=%#x release=%#x gerados=%lu\n", s.stage, s.rc_munmap, s.rc_release, s.gen_frames);
   int urc = write_code(pid, HOOK, ORIG, 5);
@@ -1627,6 +1649,7 @@ int main(void) {
   fprintf(f, "desinstalado rc=%d original=%d\n", urc, !memcmp(cur, ORIG, 5));
   fclose(f);
 #ifdef AUTO
+  if (g_rest_stop) { FILE *rp = fopen("/data/lpz/repouso_parou", "w"); if (rp) fclose(rp); return 0; }   /* (0070) o launcher avisa ao acordar */
   usleep(1500000);
   if (!game_gone(pid) && find_game() == pid) { char m[200]; snprintf(m, sizeof m, "LPZ: 60 FPS stopped%s. The game keeps running at 30 FPS", g_why); notify(m); }   /* (0042) era "MihawkGen OFF" */
 #else

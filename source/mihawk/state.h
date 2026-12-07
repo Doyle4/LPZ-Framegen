@@ -5,7 +5,7 @@
  * 0xDC86000 (livre; o FPS Unlocker do HSgod e o gk-lpz usam so a partir de 0xDC86F00). Ideia e mapa do Kuri - LPZ. */
 #define MH_STATE_ADDR (0x400000ULL + 0xDC86000ULL)
 /* (0038) o blob nao tem mais endereco fixo: vive no fim do .eh_frame do jogo (shared/ehcave.h); main.c define MH_BLOB_ADDR */
-#define MH_BLOB_MAX   0x1700ULL   /* = EH_BLOB_MAX (0039: ate o fim da area, o fg_base passou de 0x1600) */
+#define MH_BLOB_MAX   0x1680ULL   /* = EH_BLOB_MAX (0039: ate o fim da area, o fg_base passou de 0x1600) */
 #define MH_MAGIC      0x38304C4F4E454D4DULL /* "MMENOL08" */
 #define MH_FMT_ADDR   (0x400000ULL + 0xE7BBA94)
 #define MH_OFF_STREAM 0x70000ULL            /* igual a MP_OFF_STREAM do pipe.h */
@@ -81,6 +81,9 @@ struct mh_state {
   uint32_t disp_reset, disp_fmt, disp_trip, disp_pad;
   /* (0057) mais de um controle lido pelo jogo (ex.: controle virtual): ultimo estado de cada um; pad_buttons = OU deles */
   uint32_t pad_h[4], pad_hb[4];
+  /* (0072) pausa de repouso: o injetor liga no 1o aviso do PS5 (~130 ms antes de congelar o jogo) e desliga ao acordar.
+   * Ligada: nenhuma lista nossa vai para a GPU (nem gerado nem "so o jogo"); o quadro real vai 2x como na pausa comum */
+  uint32_t rest_hold, rest_holds;
   uint8_t ui[MH_UI_BYTES];               /* copiado para va + MH_OFF_UI a cada quadro */
 };
 #define MH_STG_SIZE 0x100000ULL
