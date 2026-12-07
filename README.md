@@ -19,7 +19,9 @@ On top of either one, **Guard** uses the game's own motion vectors and depth (in
 
 Bug fix for v1.3.4. Just replace the elf. Your `lossless.pack` keeps working.
 
-1. **4K output is the default again.** In v1.3.4 *Output resolution* started on **Auto**, so on a 1080p (or 1440p) TV or monitor LPZ switched the game to native 1080p. There the in-game phone screen filled only a corner of the phone, 3D prompts were out of place, and the map pointer was off center and the map warped (#98). After updating, anyone who was on Auto goes back to **4K**: the PS5 scales it to your screen, as in v1.3.3. 1440p, 1080p and Auto are still in *More settings*, marked beta, while these are fixed.
+1. **4K output is the default again.** In v1.3.4 *Output resolution* started on **Auto**, so on a 1080p (or 1440p) TV or monitor LPZ switched the game to native 1080p. There the in-game phone screen filled only a corner of the phone, 3D prompts were out of place, and the map pointer was off center and the map warped (#98). After updating, anyone who was on Auto goes back to **4K**: the PS5 scales it to your screen, as in v1.3.3. This also fixes the broken picture on ultrawide monitors (#101). 1440p, 1080p and Auto are still in *More settings*, marked beta, while these are fixed.
+2. **Rest mode with the game open.** The PS5 warns about 130 ms before it freezes the game. LPZ now pauses on that warning: none of its work is left on the GPU while the console sleeps, and 60 FPS comes back by itself when you wake it up. No game restart. This targets the console not waking up, the kernel panic after waking up, and LPZ being off after rest mode (#96, #83, #73). Rest mode signal found by **melon0918** (#95).
+3. **Opening the game in HDR and then switching to SDR** no longer drops half of the frames (counter at 60, screen at 30, #67).
 
 ## What's new in v1.3.4
 
@@ -285,8 +287,8 @@ Settings are saved in `/data/lpz/config.txt`. Logs are in `/data/lpz/*.txt`.
 | Frame generation not starting with VI-Patch 1080p on | v1.3.3 |
 | "Your PS5 outputs 120 Hz" with 120 Hz off | v1.3.3: the notice names VI-Patch's 120 Hz option; v1.3.4: no notice on 60 Hz TVs |
 | 1440p / 1080p output | v1.3.4 (port by thegl0w); beta since v1.3.5 (phone and map scaling) |
-| Phone screen too small / map pointer off center after v1.3.4 | v1.3.5: 4K output is the default again |
-| Console not waking from rest mode with the game open | v1.3.4: LPZ stays quiet in rest mode (feedback welcome) |
+| Phone screen too small / map pointer off center / broken picture on ultrawide after v1.3.4 | v1.3.5: 4K output is the default again |
+| Console not waking from rest mode with the game open | v1.3.5: LPZ pauses before the console sleeps and resumes after (feedback welcome) |
 | No notifications on firmware 10.20 | v1.3.4 |
 | Firmware 9.60 | Investigating |
 
@@ -354,6 +356,7 @@ Shaders are compiled for gfx1030 with Mesa RADV. The payloads build with the [ps
 - **gk-lzp-lsfg** ([github.com/gangouskhan/gk-lzp-lsfg](https://github.com/gangouskhan/gk-lzp-lsfg), GPL-3.0): HDR ideas (third buffer memory type, waiting for the display to settle) (v1.3.2).
 - **thegl0w** ([github.com/thegl0w](https://github.com/thegl0w)): the 1440p output port (true-1440p branch) and the texture scan fix (v1.3.4).
 - **Doru** ([dorupopacaliman](https://github.com/dorupopacaliman)): firmware 10.20 notifications and the rest mode loop fix (#87, v1.3.4).
+- **melon0918** ([github.com/melon0918](https://github.com/melon0918)): the system rest mode signal (#95, v1.3.5).
 - Built with the **ps5-payload-sdk**.
 - **Lossless Scaling** is a product of THS and is not part of this project.
 
