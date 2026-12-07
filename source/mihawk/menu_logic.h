@@ -101,7 +101,8 @@ static int g_modo_saved = 0, g_fluxo_saved = 0;        /* modo/fluxo gravados: s
  * saida=1440) tambem troca a tabela de modos de video (o jogo ve uma tela 1440p); res_1440: escala da cena em 1440p
  * (nativo: % de 2560x1440, 50..100; sem nativo: % do 4K, 50..66). -1 = nao estava no arquivo */
 static int g_tv_res;   /* (06/12) Auto: a resolucao da TV que o boot3 achou (/data/lpz/tv_res.txt), so para mostrar */
-static int g_saida = -1, g_saida_boot = -1, g_nativo = -1, g_res1440 = -1, g_res1080 = -1, g_saida_cb = -1, g_ui1440 = -1;   /* (1080p) saida=1080, res_1080 */
+static int g_saida = 0, g_saida_boot = -1,   /* (0068) sem a chave = 4K: o Auto deixava o mapa e o celular errados nas telas 1080p (issue #98) */
+       g_nativo = -1, g_res1440 = -1, g_res1080 = -1, g_saida_cb = -1, g_ui1440 = -1;   /* (1080p) saida=1080, res_1080 */
 static int g_out_res;   /* (1440p/1080p) 1440 ou 1080: saida menor que 4K nesta sessao (0 = 4K). Antes g_out1440: (1440p) saida 2560x1440 nesta sessao: o motion blur fica desligado (rastros e chuviscos no carro, captura 06/12) */
 static int g_native;       /* o injetor achou o 1440p nativo ligado nesta sessao (tabela de modos em 2560x1440) */
 static int g_rb_hold;      /* 1440p: tabelas/listas sendo refeitas ou refazer falhou: frame gen em pausa ate um completo */
@@ -154,7 +155,7 @@ static void settings_load(void) {
       if (cfg_int(l, "guard_fx", &v) && v >= 0 && v < 64) g_set.fx = v;
       if (cfg_int(l, "motion_blur", &v) && v >= 0 && v < 4) { g_set.blur = v; have_blur = 1; }
       if (cfg_int(l, "preset_v3", &v) && v >= 0 && v < NPRESET) { g_set.preset = v; have_preset = 1; }   /* (a chave antiga "preset" tinha outra numeracao: ignorada) */
-      if (cfg_int(l, "saida", &v)) g_saida = v == 1440 || v == 1080 || v == -1 ? v : 0;   /* (1440p/1080p) -1 = Auto (o padrao, sem a chave) */
+      if (cfg_int(l, "saida", &v)) g_saida = v == 1440 || v == 1080 || v == -1 ? v : 0;   /* (1440p/1080p) -1 = Auto; sem a chave = 4K (0068) */
       if (cfg_int(l, "res_1080", &v)) g_res1080 = v;
       if (cfg_int(l, "nativo", &v)) g_nativo = v != 0;
       if (cfg_int(l, "res_1440", &v)) g_res1440 = v;
@@ -291,7 +292,7 @@ static void ui_build(void) {
     case AV_HDR: h1 = "With PS5 HDR on: 60 FPS, fewer fixes."; h2 = "Turn PS5 HDR off for the best image."; break;
     case AV_CMENU: h1 = "Hold these buttons to open this menu."; h2 = "L3+R3 options avoid L1+R1 (cheat codes)."; break;
     case AV_GFX: h1 = "Lighter shadows and fog: smoother 60 FPS."; h2 = "Turn off if another patch sets graphics."; break;
-    case AV_NAT: h1 = "Auto: what your PS5 sends to the TV."; h2 = "Lower = lighter. Needs a game restart."; break;
+    case AV_NAT: h1 = "4K is best. 1440p/1080p: beta (map, phone)."; h2 = "Auto: what your PS5 sends. Needs a game restart."; break;
     case AV_REPORT: h1 = "Only if something went wrong: sends the LPZ log."; { static char idl[48]; snprintf(idl, sizeof idl, "Your ID: %s  (tell it to the dev)", g_player_id); h2 = idl; } break;
     case AV_BACK: h1 = "Back to the main page."; break;
     }
@@ -421,7 +422,7 @@ static void menu_change(int page, int sel, uint32_t pressed) {
   case AV_FPS: g_set.fps = !g_set.fps; break;
   case AV_WEATHER: g_weather = !g_weather; if (g_weather != g_weather_boot) snprintf(g_msg, sizeof g_msg, "  Weather fix applies after game restart"); break;
   case AV_VIG: g_no_vig = !g_no_vig; if (g_no_vig != g_vig_boot) snprintf(g_msg, sizeof g_msg, "  Vignette applies after game restart"); break;
-  case AV_NAT: { static const int OUTS[4] = {-1, 0, 1440, 1080}; int k = g_saida == -1 ? 0 : g_saida == 1080 ? 3 : g_saida == 1440 ? 2 : 1;   /* (06/12) Auto -> 4K -> 1440p -> 1080p */
+  case AV_NAT: { static const int OUTS[4] = {0, 1440, 1080, -1}; int k = g_saida == -1 ? 3 : g_saida == 1080 ? 2 : g_saida == 1440 ? 1 : 0;   /* (0068) 4K -> 1440p -> 1080p -> Auto */
     g_saida = OUTS[(k + 4 + d) % 4]; if (g_saida == 1440) g_nativo = 1; }   /* (1440p) liga com a tabela de modos (nativo); 1080p e sempre nativo */
     if (g_saida != g_saida_boot) snprintf(g_msg, sizeof g_msg, "  Output resolution applies after game restart"); break;
   case AV_HDR: g_hdr_opt = !g_hdr_opt; snprintf(g_msg, sizeof g_msg, "  HDR option applies after game restart"); break;
