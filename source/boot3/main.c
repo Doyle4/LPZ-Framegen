@@ -28,7 +28,6 @@
 #include "cave.h"
 #include "../shared/vi_guard.h"   /* (0038) convivencia com o VI-Patch (do Kuri - LPZ): o VI-Patch tem prioridade */
 #include "../shared/ehcave.h"    /* (0038) a rotina do 3o buffer vive no fim do .eh_frame do jogo (do Kuri - LPZ) */
-#include "hook_alloc.h"          /* (06/12) diagnostico: pedidos ao pool grande de memoria de video (diag_alloc=1) */
 static uint64_t g_cave_va;
 #endif
 typedef struct { uint32_t app_id; uint64_t u1; uint32_t app_type; char title_id[10]; char u2[0x3c]; } app_info_t;
@@ -105,30 +104,6 @@ static int write_code(pid_t pid, intptr_t addr, const void *buf, size_t len) {
 static const uint32_t POOL_RVAS[10] = {0xc7a3e1u, 0xc7a627u, 0x148f3b7u, 0x64a230eu, 0x67a2cf2u,
                                        0x8480de4u, 0x84811d7u, 0x85443a4u, 0x8b032ecu, 0x8b03968u};
 static const uint64_t POOL_STOCK = 0x185c00000ULL;
-/* (06/12) HDR + tabela de modos nativa: o jogo fechava sozinho (int 0x41 em 0x1bcdc34, kern.msgbuf: SIGBUS) porque o
- * pool grande de memoria de video dele (indice 2 da tabela de pools em 0x9d65710, 80 B por console: base 2718 MB,
- * Pro 3143 MB; copiada para 0xe0eefa0 pelo 0x41c5820 e criada com o tipo 4) nao tinha 16 MB para uma textura.
- * Em 4K e no nativo em SDR cabia. A correcao passa 'mb' do pool principal (streaming, o mesmo do POOL_CUT) para ele:
- * o total de memoria do jogo fica igual. So quando a tabela nativa foi aplicada. */
-static int gpu_pool_more(pid_t pid, uint32_t mb) {
-  static const uint64_t OLD[2] = {0xa9e00000ULL, 0xc4700000ULL};   /* base, Pro */
-  const uint64_t add = (uint64_t)mb << 20, pool_now = POOL_STOCK - POOL_CUT, pool_new = pool_now - add;
-  uint64_t v, copy = 0;
-  for (int i = 0; i < 2; i++)
-    if (kernel_proc_copyout(pid, BASE + 0x9d65710u + i * 80u + 0x18u, &v, 8) || v != OLD[i]) return -1 - i;
-  if (kernel_proc_copyout(pid, BASE + 0xe0eefa0u + 0x10u, &copy, 8) || copy) return -3;   /* a copia ja foi feita: tarde */
-  for (int i = 0; i < 10; i++) if (kernel_proc_copyout(pid, BASE + POOL_RVAS[i], &v, 8) || v != pool_now) return -4;
-  int rc = 0, i, j = 0;
-  for (i = 0; i < 10 && !rc; i++)
-    if (write_code(pid, BASE + POOL_RVAS[i], &pool_new, 8) || kernel_proc_copyout(pid, BASE + POOL_RVAS[i], &v, 8) || v != pool_new) rc = -5;
-  for (j = 0; j < 2 && !rc; j++) { uint64_t nv = OLD[j] + add;
-    if (write_code(pid, BASE + 0x9d65710u + j * 80u + 0x18u, &nv, 8) || kernel_proc_copyout(pid, BASE + 0x9d65710u + j * 80u + 0x18u, &v, 8) || v != nv) rc = -6; }
-  if (rc) {   /* desfaz o que foi escrito */
-    for (int q = 0; q < i; q++) write_code(pid, BASE + POOL_RVAS[q], &pool_now, 8);
-    for (int q = 0; q < j; q++) write_code(pid, BASE + 0x9d65710u + q * 80u + 0x18u, &OLD[q], 8);
-  }
-  return rc;
-}
 /* ---- 1440p NATIVO (porte do fork do thegl0w, commits bac1bdd, 64df9e6, ee4afc5, 928b7ba). DESLIGADO por padrao:
  * "saida=1440" no config liga; "nativo=0" deixa so a swapchain 1440p (tela 4K). Tudo com o jogo congelado, logo depois do
  * gancho do 3o buffer, antes do ApplySettings. Cada byte e conferido antes; escrita que falhar e desfeita.
@@ -294,11 +269,6 @@ static int apply_saida(pid_t pid, int out) {   /* congelado, antes da swapchain 
     else fprintf(g_log, "%dp nativo: tabela de modos de video %ux%u (constante; ja preenchidas: SDR %s, HDR %s)\n",
                  out, w, h, filled[0] ? "sim" : "nao", filled[1] ? "sim" : "nao");
     g_nativo = nat;
-    if (nat) { int mb = read_cfg("pool_nat", 0);   /* (06/12) HDR com a tabela nativa: memoria de video a mais (MB; 0 = nao) */
-      if (mb > 0 && mb <= 512) { int r3 = gpu_pool_more(pid, (uint32_t)mb);
-        if (r3) fprintf(g_log, "%dp nativo: memoria de video +%d MB nao aplicada (rc=%d)\n", out, mb, r3);
-        else fprintf(g_log, "%dp nativo: memoria de video +%d MB (pool principal %lu -> %lu MB)\n", out, mb,
-                     (unsigned long)((POOL_STOCK - POOL_CUT) >> 20), (unsigned long)((POOL_STOCK - POOL_CUT - ((uint64_t)mb << 20)) >> 20)); } }
     if (nat && ui) {   /* os viewports apontam para a constante: so depois de ela dizer 2560x1440 */
       int r2 = ui_write(pid);
       if (r2) fprintf(g_log, "%dp nativo: escrita viewports/HUD falhou (rc=%d), desfeita\n", out, r2);
@@ -375,16 +345,6 @@ static int try_patch(pid_t pid) {
   uint8_t c2[5]; kernel_proc_copyout(pid, CAVE_HOOK, c2, 5);
   int ok = !r1 && !memcmp(c2, call, 5);
   fprintf(g_log, "3o buffer: rotina %#llx rc=%d gancho rc=%d confere=%d\n", (unsigned long long)g_cave_va, r1, r2, ok);
-  if (ok && read_cfg("diag_alloc", 0)) {   /* (06/12) diagnostico do HDR nativo: anota os pedidos >= 1 MB ao pool grande (o leitor
-                                            * copia o anel em ehb+0x300 e devolve o ponteiro original antes do mihawk subir) */
-    const uint64_t VT = BASE + 0xa3d97a8u, H = g_cave_va + EH_BLOB_OFF;
-    uint64_t orig = 0; uint8_t z[0x20] = {0};
-    if (!kernel_proc_copyout(pid, VT, &orig, 8) && orig > BASE && orig < BASE + 0x8f6a000u) {
-      memcpy(z + 8, &orig, 8);
-      int a = eh_write(pid, H, HOOK_ALLOC, sizeof HOOK_ALLOC), b = a ? -1 : eh_write(pid, H + 0x100, z, sizeof z), c = (a || b) ? -1 : write_code(pid, VT, &H, 8);
-      fprintf(g_log, "diag_alloc: vtable %#lx original %#lx -> gancho %#lx (rc %d %d %d)\n", (unsigned long)VT, (unsigned long)orig, (unsigned long)H, a, b, c);
-    } else fprintf(g_log, "diag_alloc: vtable diferente (%#lx), nada feito\n", (unsigned long)orig);
-  }
   { int so = read_cfg("saida", -1);   /* (06/12) -1 (ou sem a chave) = Auto: a resolucao que o PS5 manda para a TV */
     if (ok && so == -1) { int src = 0, tv = tv_res_detect(&src); so = tv_res_to_saida(tv);
       fprintf(g_log, "saida Auto: TV em %dp (%s) -> %s\n", tv, src == 1 ? "log do sistema" : src == 2 ? "guardado" : "nao achado", so ? (so == 1440 ? "1440p" : "1080p") : "4K"); }
