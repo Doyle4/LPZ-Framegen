@@ -20,6 +20,7 @@
 #include "../shared/power_state.h"   /* (0070) repouso */
 typedef struct { uint32_t app_id; uint64_t u1; uint32_t app_type; char title_id[10]; char u2[0x3c]; } app_info_t;
 int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
+#include "../shared/rest_trace.h"   /* (0071) rastro do repouso, so em build de teste */
 static void notify(const char *msg) {
   lpz_notify(msg);
 }
@@ -211,7 +212,7 @@ int main(void) {
   logf2("passo 6: consulta de versao");
   update_check_start();
 #endif
-  lpz_power_open(NULL); logf2(g_pw_open == 3 ? "repouso: flags do sistema abertas (0070)" : "repouso: flags do sistema nao abriram, segue como antes (0070)");   /* (0070) */
+  lpz_power_open(NULL); logf2(g_pw_open == 3 ? "repouso: flags do sistema abertas (0070)" : "repouso: flags do sistema nao abriram, segue como antes (0070)"); lpz_rest_trace_start();   /* (0070) */
   logf2("passo 7: entrando no ciclo do jogo");
   remove("/data/lpz/boot3_quieto");   /* (0035) a 1a espera avisa ("ready"); as seguintes nao */
   pid_t last_pid = -1;   /* (0058) o jogo do ciclo anterior */

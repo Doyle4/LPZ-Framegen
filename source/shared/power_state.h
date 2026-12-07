@@ -29,6 +29,8 @@ static int lpz_power_ok(void) {
     if (rc && !(i == 1 && (uint32_t)rc == 0x80020010u)) return 1;   /* status sem bit nenhum = EBUSY = 0; outro erro: nao sabe */
     if (rc) v[i] = 0;
   }
-  return (uint16_t)v[0] == 1000 && !(v[1] & (UINT64_C(0x200000) | UINT64_C(0x400) | UINT64_C(0x200) | UINT64_C(0x100)));
+  /* (0071) rastro do test4 no FW 13.60: o status liga 0x40000 e depois 0x80000 cerca de 130 ms ANTES de o PS5 congelar o jogo;
+   * 0x200000 (a mascara do PR #95) so aparece 20 ms DEPOIS do congelamento, tarde demais. Os dois primeiros entram na mascara */
+  return (uint16_t)v[0] == 1000 && !(v[1] & (UINT64_C(0x200000) | UINT64_C(0x80000) | UINT64_C(0x40000) | UINT64_C(0x400) | UINT64_C(0x200) | UINT64_C(0x100)));
 }
 #endif

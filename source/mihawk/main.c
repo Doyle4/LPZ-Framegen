@@ -1392,7 +1392,7 @@ int main(void) {
     uint64_t lc = 0, lg = 0;
 #ifdef AUTO
     /* modo automatico: ligada ate o jogo fechar (o jogo fechando libera tudo sozinho) */
-    int t_switch = 0, t_vg_on = 0, trip_told = 0, rest_stop = 0; uint64_t gen_switch = 0;
+    int t_switch = 0, t_vg_on = 0, trip_told = 0, rest_stop = 0, rest_held = 0; uint64_t gen_switch = 0;
     /* (0070) issues #83/#90: com o jogo + LPZ, o PS5 travava ao suspender/acordar. O 0051 so ficava quieto DEPOIS de o jogo
      * ser suspenso, com a trava de 60 Hz, a injecao na fila da GPU e os 58 MiB de memoria ainda no jogo. Agora: o PS5 comecou
      * a suspender (flags do sistema, a cada 20 ms) -> desliga a frame gen com o jogo ainda rodando, devolve tudo e sai. Ao
@@ -1416,7 +1416,12 @@ int main(void) {
       for (int q = 0; q < 100; q++) {                /* controle: 100 leituras por segundo */
         if (g_web >= 0) web_poll(10); else usleep(10000);   /* espera atendendo a pagina */
         if (g_gone_pid == pid) break;                 /* (0007) o jogo esta fechando: nao toca mais nele */
-        if ((q & 1) == 0 && !g_game_paused && !lpz_power_ok()) { rest_stop = 1; break; }   /* (0070) */
+        /* (0072) o PS5 vai entrar em repouso (1o aviso, ~130 ms antes de congelar o jogo): pausa as nossas listas na GPU e
+         * fica; ao acordar (jogo rodando e sistema normal de novo) religa sozinho, sem reiniciar o jogo */
+        if ((q & 1) == 0 && !g_game_paused) { int pw = lpz_power_ok();
+          if (!pw && !rest_held) { rest_held = 1; SETI(rest_hold, 1); g_diag.pauses++; fprintf(f, "t=%d o PS5 vai entrar em repouso: frame gen em pausa (sem listas na GPU)\n", t); fflush(f); }
+          else if (pw && rest_held) { rest_held = 0; SETI(rest_hold, 0); fprintf(f, "t=%d o PS5 acordou: frame gen de volta\n", t); } }
+        if (rest_held) { if (!g_game_paused && game_state(pid) == 1 && !g_self_stop) g_game_paused = 1; if (g_game_paused) break; continue; }   /* pausado: sem menu, sem medir a GPU ate acordar */
         if (g_game_paused) {                          /* (0008) parado/suspenso (repouso): so confere o estado, sem tocar */
           int st = game_state(pid); if (st == 2) { g_gone_pid = pid; break; } if (st == 1) continue; g_game_paused = 0; }
         uint32_t pb[3] = {0, 0, 0}; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, pad_buttons), pb, 12);
@@ -1632,7 +1637,11 @@ int main(void) {
   if (rate_rc == 0) { uint32_t z0 = 0; kernel_proc_copyin(pid, &z0, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, rate_hooked), 4);   /* (0020) */
     int r3 = write_code(pid, MH_RATE_GOT, &rate_orig, 8); fprintf(f, "taxa do jogo devolvida rc=%d\n", r3); }
   SETI(req_stop, 1);
-  for (i = 0; i < 50; i++) { usleep(100000); RD(); if (s.stage == 9 || s.stage == -1 || s.stage == -2 || s.stage == -4) break; }
+  /* (0071) repouso: o aviso chega ~130 ms antes de o PS5 congelar o jogo. O pedido de parada acima ja vale no proximo quadro
+   * (volta a 30 Hz, para de enviar as nossas listas); o resto (soltar a memoria) o jogo so termina depois de acordar. Com o
+   * jogo congelado a espera nao conta: espera ele voltar em vez de arrancar o gancho no meio da parada */
+  for (i = 0; i < 50; i++) { usleep(100000); RD(); if (s.stage == 9 || s.stage == -1 || s.stage == -2 || s.stage == -4) break;
+    if (g_rest_stop) { int gs = game_state(pid); if (gs == 2) break; if (gs == 1) { i--; continue; } } }
   fprintf(f, "taxa de troca: 60Hz rc=%#x  volta 30Hz rc=%#x\n", s.rc_rate, s.rc_rate_back);
   fprintf(f, "parada: stage=%d munmap=%#x release=%#x gerados=%lu\n", s.stage, s.rc_munmap, s.rc_release, s.gen_frames);
   int urc = write_code(pid, HOOK, ORIG, 5);

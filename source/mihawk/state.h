@@ -81,6 +81,9 @@ struct mh_state {
   uint32_t disp_reset, disp_fmt, disp_trip, disp_pad;
   /* (0057) mais de um controle lido pelo jogo (ex.: controle virtual): ultimo estado de cada um; pad_buttons = OU deles */
   uint32_t pad_h[4], pad_hb[4];
+  /* (0072) pausa de repouso: o injetor liga no 1o aviso do PS5 (~130 ms antes de congelar o jogo) e desliga ao acordar.
+   * Ligada: nenhuma lista nossa vai para a GPU (nem gerado nem "so o jogo"); o quadro real vai 2x como na pausa comum */
+  uint32_t rest_hold, rest_holds;
   uint8_t ui[MH_UI_BYTES];               /* copiado para va + MH_OFF_UI a cada quadro */
 };
 #define MH_STG_SIZE 0x100000ULL

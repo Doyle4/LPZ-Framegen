@@ -224,7 +224,7 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
           s->rate_mode = want; s->rate_set++; s->rate_tick = 0;
         }
         int dup = 1;
-        if (s->fg_on) {
+        if (s->fg_on && !s->rest_hold) {   /* (0072) */
           if (late && s->gen_idx2 >= 0 && idx >= 0 && idx <= 1 && s->dbl_words[idx] && mh_live(s, (struct agc_cb *)dcb, idx, handle, 0, 1)) {
             dup = 0;
             s->gen_frames += 2; s->dbl_frames++; s->dbl_acc -= (int64_t)s->dbl_ticks;
@@ -234,7 +234,7 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
             s->gen_frames++; dup = 0;
             ((fn_setflip_t)s->fn_setflip)(dcb, handle, s->gen_idx, mode, arg);   /* quadro gerado no 3o buffer */
           }
-        } else if (mh_live(s, (struct agc_cb *)dcb, idx, handle, 1, 0)) s->solo_frames++;
+        } else if (!s->rest_hold && mh_live(s, (struct agc_cb *)dcb, idx, handle, 1, 0)) s->solo_frames++;
         /* 30/11: a saida fica sempre em 60 Hz. Sem quadro gerado neste quadro (frame gen desligada, carregando, pausada)
          * o quadro REAL vai 2x para a tela: o jogo continua a 30 (antes, com uma troca so, ele disparava para 60). */
         if (dup && s->rate_mode == 1 && idx >= 0 && idx <= 1) {
