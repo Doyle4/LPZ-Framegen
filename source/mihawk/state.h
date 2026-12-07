@@ -5,7 +5,7 @@
  * 0xDC86000 (livre; o FPS Unlocker do HSgod e o gk-lpz usam so a partir de 0xDC86F00). Ideia e mapa do Kuri - LPZ. */
 #define MH_STATE_ADDR (0x400000ULL + 0xDC86000ULL)
 /* (0038) o blob nao tem mais endereco fixo: vive no fim do .eh_frame do jogo (shared/ehcave.h); main.c define MH_BLOB_ADDR */
-#define MH_BLOB_MAX   0x1700ULL   /* = EH_BLOB_MAX (0039: ate o fim da area, o fg_base passou de 0x1600) */
+#define MH_BLOB_MAX   0x1680ULL   /* = EH_BLOB_MAX (0039: ate o fim da area, o fg_base passou de 0x1600) */
 #define MH_MAGIC      0x38304C4F4E454D4DULL /* "MMENOL08" */
 #define MH_FMT_ADDR   (0x400000ULL + 0xE7BBA94)
 #define MH_OFF_STREAM 0x70000ULL            /* igual a MP_OFF_STREAM do pipe.h */

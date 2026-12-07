@@ -17,6 +17,7 @@
 #include <signal.h>
 #include <ps5/kernel.h>
 #include "../shared/lpz_notify.h"
+#include "../shared/power_state.h"   /* (0070) repouso */
 typedef struct { uint32_t app_id; uint64_t u1; uint32_t app_type; char title_id[10]; char u2[0x3c]; } app_info_t;
 int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
 static void notify(const char *msg) {
@@ -152,6 +153,7 @@ static long boot_time(void) {
 }
 static void heartbeat(void) {   /* no maximo a cada 5 s: um arquivo de ~40 bytes */
   static long last; long now = (long)time(NULL); if (last && now - last < 5) return;
+  if (!lpz_power_ok()) return;   /* (0070) PS5 suspendendo/suspenso (tambem com o jogo fechado, issue #96): nada no disco */
   /* (0051) issues #83/#90: com o jogo suspenso (repouso) nada de gravar no disco; o carimbo volta quando o jogo rodar.
    * (Um 2o launcher so e carregado com o console acordado; o carimbo velho ate la e normal) */
   { pid_t g = find_game(); if (g > 0 && game_suspended(g)) return; }
@@ -170,6 +172,7 @@ static int another_launcher(void) {
 static void idle(int secs) {   /* espera atendendo a pagina */
   time_t end = time(NULL) + secs;
   for (;;) { time_t now = time(NULL); heartbeat(); if (now >= end) return;
+    if (!lpz_power_ok()) { if (g_web >= 0) web_close(); sleep(1); continue; }   /* (0070) repouso: porta 7979 fechada */
     if (g_web_want && g_web < 0) web_open();
     if (g_web >= 0) web_poll(1000); else sleep(1); }
 }
@@ -208,6 +211,7 @@ int main(void) {
   logf2("passo 6: consulta de versao");
   update_check_start();
 #endif
+  lpz_power_open(NULL); logf2(g_pw_open == 3 ? "repouso: flags do sistema abertas (0070)" : "repouso: flags do sistema nao abriram, segue como antes (0070)");   /* (0070) */
   logf2("passo 7: entrando no ciclo do jogo");
   remove("/data/lpz/boot3_quieto");   /* (0035) a 1a espera avisa ("ready"); as seguintes nao */
   pid_t last_pid = -1;   /* (0058) o jogo do ciclo anterior */
@@ -242,6 +246,7 @@ int main(void) {
      * dispara de novo, logo depois de ele sair (601 s), ate o jogo abrir */
     { time_t t0 = time(NULL);
       for (;;) { pid = find_game(); if (pid > 0) break; idle(1);
+        if (!lpz_power_ok()) { t0 = time(NULL); continue; }   /* (0070) nao dispara o boot3 no repouso; conta de novo ao acordar */
         if (time(NULL) - t0 >= 601) { FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q);   /* (0035) sem notificacao */
           r = launch(elf_boot3, elf_boot3_end); t0 = time(NULL);
           snprintf(line, sizeof line, "ciclo %d: 10 min sem o jogo, boot3 disparado de novo rc=%d", ciclo, r); logf2(line); } } }
@@ -288,7 +293,10 @@ int main(void) {
       if (find_game() == pid && !game_leaving(pid) && !boot3_warned()) notify("LPZ: 60 FPS couldn't start. The game runs at 30 FPS - restart the game to try again");
     }
     /* 3. espera o jogo fechar */
-    while (find_game() == pid) { if (g_web_want) idle(1); else { heartbeat(); usleep(100000); } }   /* (0059) com a frame gen rodando (pagina com ela) nota o fechamento em 0,1 s (eram ate 2 s) */
+    while (find_game() == pid) { if (g_web_want) idle(1); else { heartbeat(); usleep(100000); }
+      if (lpz_power_ok() && !access("/data/lpz/repouso_parou", F_OK)) { remove("/data/lpz/repouso_parou");   /* (0070) */
+        logf2("o PS5 acordou: a frame gen tinha se desligado antes do repouso");
+        notify("LPZ: 60 FPS turned off for rest mode. Restart the game to turn it back on"); } }   /* (0059) com a frame gen rodando (pagina com ela) nota o fechamento em 0,1 s (eram ate 2 s) */
     last_pid = pid;
     snprintf(line, sizeof line, "ciclo %d: jogo fechou", ciclo); logf2(line);
     g_web_want = 1;   /* (0059) sem a espera de 2 s aqui: o boot3 tem que estar esperando antes de o jogo reabrir */

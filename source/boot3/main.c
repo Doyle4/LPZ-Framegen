@@ -22,6 +22,7 @@
 #include <ps5/kernel.h>
 #include "../shared/lpz_notify.h"
 #include "../shared/tv_res.h"   /* (06/12) Output resolution: Auto (resolucao da TV pelo log do sistema) */
+#include "../shared/power_state.h"   /* (0070) repouso: nao varrer a lista de processos com o PS5 suspendendo */
 #ifdef FOUR_BUF
 #include "cave4.h"   /* versao Private: 3o e 4o buffer (quadro extra quando o jogo atrasa) */
 #else
@@ -455,7 +456,13 @@ int main(void) {
 #ifdef WAIT_FOREVER
   for (;;) { pid = find_game(); if (pid > 0) break; usleep(2000); }   /* modo automatico: espera o jogo para sempre */
 #else
-  while (ms_now() - start < 600000) { pid = find_game(); if (pid > 0) break; usleep(1000); }
+  /* (0070) issue #96 (KP ao acordar com o jogo FECHADO, so o LPZ residente): a espera varria a lista de processos 1000 vezes
+   * por segundo, inclusive durante o repouso. Agora: com o PS5 suspendendo/suspenso nao varre (250 ms de pausa), e depois de
+   * 30 s sem o jogo varre a cada 2 ms (abertura do jogo leva segundos ate o heap; 2 ms ainda pega com folga) */
+  lpz_power_open(g_log);
+  while (ms_now() - start < 600000) {
+    if (!lpz_power_ok()) { usleep(250000); continue; }
+    pid = find_game(); if (pid > 0) break; usleep(ms_now() - start < 30000 ? 1000 : 2000); }
 #endif
   if (pid <= 0) { fprintf(g_log, "o jogo nao abriu em 10 min (o launcher dispara de novo)\n"); fclose(g_log); return 1; }   /* (0003) sem aviso: nao e erro */
   fprintf(g_log, "pid=%d achado em %ld ms\n", pid, ms_now() - start);

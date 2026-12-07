@@ -13,7 +13,11 @@ O 3o buffer vai em tabela[count], que com a 2a saida ligada ja e o 1o buffer del
 Agora a rotina chama o registro ela mesma e devolve a entrada original antes da 2a saida registrar.
 (0039) +0x60 tipo da memoria do 3o buffer: 11 em SDR, 12 em HDR (formato 24). O tipo 12 e o que o gk-lzp-lsfg
 (github.com/gangouskhan/gk-lzp-lsfg) e o ps5-mvfg usam para buffer de tela HDR extra; o 11 com os buffers de 10 bits
-foi o caso que travou o console ao fechar o jogo em HDR. Monta com o clang (sintaxe Intel); enderecos absolutos (eboot em 0x400000)."""
+foi o caso que travou o console ao fechar o jogo em HDR.
+(0069) o jogo pode registrar os buffers de tela de novo (ex.: abre em HDR e troca para SDR com o HDR do PS5 ligado e o do
+jogo desligado): o conjunto novo vinha sem o nosso buffer e o PS5 descartava a troca para o quadro gerado (contador 60, tela
+30; 4 de 30 sessoes da v1.3.x, issue #67). Agora todo registro seguinte acrescenta o MESMO buffer (va ja mapeada) e guarda/
+devolve a entrada da 2a saida como no 1o. +0x64 quantos registros seguintes, +0x68 o formato do ultimo. Monta com o clang (sintaxe Intel); enderecos absolutos (eboot em 0x400000)."""
 import os, subprocess, tempfile
 B = 0x400000
 # (0038) a rotina nao tem mais endereco fixo: vive no fim do .eh_frame do juego (shared/ehcave.h, ideia do Kuri - LPZ),
@@ -36,6 +40,8 @@ push r8
 push r9
 sub rsp, 0x20
 movabs rax, {STATE:#x}
+cmp dword ptr [rax], 2
+je again
 cmp dword ptr [rax], 0
 jne done
 mov dword ptr [rax + 0x20], r8d
@@ -88,6 +94,7 @@ mov rax, qword ptr [rsp + 8]
 mov qword ptr [rdx + 8], rax
 mov rcx, qword ptr [rsp]
 mov qword ptr [rdx + 0x10], rcx
+addbuf:
 mov rcx, qword ptr [rbp - 0x20]
 mov r8d, dword ptr [rbp - 0x28]
 mov dword ptr [rdx + 4], r8d
@@ -112,6 +119,16 @@ mov qword ptr [rcx + 0x10], 0
 mov qword ptr [rcx + 0x18], 0
 inc dword ptr [rbp - 0x28]
 mov dword ptr [rdx], 2
+jmp done
+again:
+mov dword ptr [rax + 0x20], r8d
+inc dword ptr [rax + 0x64]
+movabs rcx, {FMT:#x}
+movzx ecx, byte ptr [rcx]
+mov dword ptr [rax + 0x68], ecx
+mov rdx, rax
+mov rax, qword ptr [rdx + 8]
+jmp addbuf
 done:
 add rsp, 0x20
 pop r9
@@ -151,7 +168,7 @@ subprocess.check_call([llvm + 'clang.exe', '-target', 'x86_64-unknown-none', '-c
 subprocess.check_call([llvm + 'llvm-objcopy.exe', '-O', 'binary', '--only-section=.text', o, b])
 code = open(b, 'rb').read()
 # (0037) sem o jmp REG2 no fim: a rotina chama o registro e volta (ret) para devolver a entrada da 2a saida
-assert len(code) <= 0x200, len(code)   # (0038) EH_CAVE3_MAX: o blob do mihawk comeca em +0x200
+assert len(code) <= 0x280, len(code)   # EH_CAVE3_MAX: o blob do mihawk comeca em +0x280 (0069)
 assert code[-1] == 0xc3, "a rotina termina em ret"
 with open('cave.h', 'w', newline='\n') as f:
     f.write('#define CAVE_STATE %#xULL\n#define CAVE_HOOK %#xULL\n' % (STATE, HOOK))
