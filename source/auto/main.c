@@ -132,6 +132,7 @@ static void upgrade_clean(void) {
     "/data/lpz/capturar", "/data/lpz/diag_texturas", "/data/lpz/ib_em_teste", "/data/lpz/modo_em_teste", "/data/lpz/update.txt"};
   int n = 0; for (size_t i = 0; i < sizeof junk / sizeof junk[0]; i++) if (!remove(junk[i])) n++;
   if (!access("/data/lpz/config.txt", F_OK)) {
+    g_has_lsfg = access("/data/lpz/lossless.pack", R_OK) == 0;   /* (0067) sem isso o Lossless + Guard virava MihawkGen a cada versao nova */
     settings_load();                                   /* (ja corrige: resolucao ate 60%, modo sem Guard -> padrao) */
     g_ib = 0; g_vg_stage = 2; g_hdr_guard = 1; g_set.fluxo = 0;
     g_modo_saved = g_set.modo; g_fluxo_saved = 0; settings_save();

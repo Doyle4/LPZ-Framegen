@@ -30,6 +30,7 @@ Just replace the elf. Your `lossless.pack` keeps working at 4K; for Lossless at 
 9. **Quick reopen:** closing the game and opening it again right away still gets 60 FPS. A "loading 60 FPS" notification shows while the game loads.
 10. **Menu shortcut with more than one controller** (for example a remote-play or virtual pad): buttons no longer flicker.
 11. Settings are saved safely (a crash while saving no longer leaves an empty `config.txt`).
+12. **Lossless stays selected after an update.** Updating LPZ used to switch Lossless + Guard back to MihawkGen.
 
 ## What's new in v1.3.3
 
