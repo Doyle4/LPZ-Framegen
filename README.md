@@ -22,6 +22,7 @@ Bug fix for v1.3.5. Just replace the elf. Your `lossless.pack` keeps working.
 1. **Menu not opening and the game staying at 30 FPS.** The rest mode warning added in v1.3.5 reads differently on some consoles and firmwares, and LPZ took it as "about to sleep" all the time: it never started, so the L1+R1+Right menu never showed up. LPZ now accepts the warning only after it has seen the console awake. If the first readings already say "asleep", it ignores the warning on that console and works as in v1.3.4.
 2. **Staying at 30 FPS after rest mode.** On some wake-ups part of the warning stays on, and v1.3.5 kept frame generation paused until the game was restarted. Now, if the game is still running 3 seconds after a warning, LPZ treats it as a false alarm and 60 FPS comes back by itself.
 
+## What's new in v1.3.5
 
 Bug fix for v1.3.4. Just replace the elf. Your `lossless.pack` keeps working.
 
