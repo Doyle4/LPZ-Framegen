@@ -1392,7 +1392,7 @@ int main(void) {
     uint64_t lc = 0, lg = 0;
 #ifdef AUTO
     /* modo automatico: ligada ate o jogo fechar (o jogo fechando libera tudo sozinho) */
-    int t_switch = 0, t_vg_on = 0, trip_told = 0, rest_stop = 0, rest_held = 0; uint64_t gen_switch = 0;
+    int t_switch = 0, t_vg_on = 0, trip_told = 0, rest_stop = 0, rest_held = 0, rest_q = 0, pw_told = 0; uint64_t gen_switch = 0;
     /* (0070) issues #83/#90: com o jogo + LPZ, o PS5 travava ao suspender/acordar. O 0051 so ficava quieto DEPOIS de o jogo
      * ser suspenso, com a trava de 60 Hz, a injecao na fila da GPU e os 58 MiB de memoria ainda no jogo. Agora: o PS5 comecou
      * a suspender (flags do sistema, a cada 20 ms) -> desliga a frame gen com o jogo ainda rodando, devolve tudo e sai. Ao
@@ -1419,9 +1419,15 @@ int main(void) {
         /* (0072) o PS5 vai entrar em repouso (1o aviso, ~130 ms antes de congelar o jogo): pausa as nossas listas na GPU e
          * fica; ao acordar (jogo rodando e sistema normal de novo) religa sozinho, sem reiniciar o jogo */
         if ((q & 1) == 0 && !g_game_paused) { int pw = lpz_power_ok();
-          if (!pw && !rest_held) { rest_held = 1; SETI(rest_hold, 1); g_diag.pauses++; fprintf(f, "t=%d o PS5 vai entrar em repouso: frame gen em pausa (sem listas na GPU)\n", t); fflush(f); }
+          if (!pw && !rest_held) { rest_held = 1; rest_q = 0; SETI(rest_hold, 1); g_diag.pauses++; fprintf(f, "t=%d o PS5 vai entrar em repouso: frame gen em pausa (sem listas na GPU)\n", t); fflush(f); }
           else if (pw && rest_held) { rest_held = 0; SETI(rest_hold, 0); fprintf(f, "t=%d o PS5 acordou: frame gen de volta\n", t); } }
-        if (rest_held) { if (!g_game_paused && game_state(pid) == 1 && !g_self_stop) g_game_paused = 1; if (g_game_paused) break; continue; }   /* pausado: sem menu, sem medir a GPU ate acordar */
+        if (g_pw_off && !pw_told) { pw_told = 1; fprintf(f, "t=%d repouso: sinal do sistema diferente neste console (info=%#llx status=%#llx): aviso de repouso desligado (0073)\n", t, (unsigned long long)g_pw_last[0], (unsigned long long)g_pw_last[1]); }
+        if (rest_held) { if (!g_game_paused && game_state(pid) == 1 && !g_self_stop) g_game_paused = 1; if (g_game_paused) break;
+          if (++rest_q >= 300) {   /* (0073) 3 s e o jogo nao congelou: aviso falso; ignora esses bits e volta (menu e frame gen) */
+            uint64_t ib = lpz_power_false_alarm(); rest_held = 0; SETI(rest_hold, 0);
+            fprintf(f, "t=%d aviso de repouso falso (o jogo seguiu rodando 3 s): bits %#llx ignorados (info=%#llx status=%#llx), frame gen de volta (0073)\n",
+                    t, (unsigned long long)ib, (unsigned long long)g_pw_last[0], (unsigned long long)g_pw_last[1]); fflush(f); }
+          continue; }   /* pausado: sem menu, sem medir a GPU ate acordar */
         if (g_game_paused) {                          /* (0008) parado/suspenso (repouso): so confere o estado, sem tocar */
           int st = game_state(pid); if (st == 2) { g_gone_pid = pid; break; } if (st == 1) continue; g_game_paused = 0; }
         uint32_t pb[3] = {0, 0, 0}; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, pad_buttons), pb, 12);
