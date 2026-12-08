@@ -15,7 +15,13 @@ Built and tested against one title so far: **PPSA38500**. Two frame generators a
 
 On top of either one, **Guard** uses the game's own motion vectors and depth (in SDR) to fix what the generator gets wrong: the character's head and hair, subtitles copied by the generator, the dark band at the screen edge, and text that smears when it moves.
 
-## What's new in v1.3.5
+## What's new in v1.3.6
+
+Bug fix for v1.3.5. Just replace the elf. Your `lossless.pack` keeps working.
+
+1. **Menu not opening and the game staying at 30 FPS.** The rest mode warning added in v1.3.5 reads differently on some consoles and firmwares, and LPZ took it as "about to sleep" all the time: it never started, so the L1+R1+Right menu never showed up. LPZ now accepts the warning only after it has seen the console awake. If the first readings already say "asleep", it ignores the warning on that console and works as in v1.3.4.
+2. **Staying at 30 FPS after rest mode.** On some wake-ups part of the warning stays on, and v1.3.5 kept frame generation paused until the game was restarted. Now, if the game is still running 3 seconds after a warning, LPZ treats it as a false alarm and 60 FPS comes back by itself.
+
 
 Bug fix for v1.3.4. Just replace the elf. Your `lossless.pack` keeps working.
 
@@ -289,10 +295,14 @@ Settings are saved in `/data/lpz/config.txt`. Logs are in `/data/lpz/*.txt`.
 | 1440p / 1080p output | v1.3.4 (port by thegl0w); beta since v1.3.5 (phone and map scaling) |
 | Phone screen too small / map pointer off center / broken picture on ultrawide after v1.3.4 | v1.3.5: 4K output is the default again |
 | Console not waking from rest mode with the game open | v1.3.5: LPZ pauses before the console sleeps and resumes after (feedback welcome) |
+| Menu not opening / stuck at 30 FPS on v1.3.5 (some firmwares, or after rest mode) | v1.3.6 |
 | No notifications on firmware 10.20 | v1.3.4 |
 | Firmware 9.60 | Investigating |
 
 ## Changelog
+
+**v1.3.6**
+- See [What's new in v1.3.6](#whats-new-in-v136).
 
 **v1.3.5**
 - See [What's new in v1.3.5](#whats-new-in-v135).
